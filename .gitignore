@@ -1,0 +1,4 @@
+# Real env files hold secrets. Only the *.env.example templates are tracked.
+env/*.env
+!env/*.env.example
+*.bak

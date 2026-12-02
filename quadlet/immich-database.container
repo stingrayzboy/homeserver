@@ -1,0 +1,20 @@
+[Unit]
+Description=Immich PostgreSQL Database
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+ContainerName=immich-database
+Network=immich
+EnvironmentFile=%h/homeserver/appdata/immich/postgres.env
+Volume=%h/homeserver/appdata/immich/postgres:/var/lib/postgresql/data:Z
+ShmSize=128m
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
+

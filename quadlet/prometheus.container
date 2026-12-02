@@ -1,0 +1,23 @@
+[Unit]
+Description=Prometheus Monitoring Server
+Wants=network-online.target
+After=network-online.target node-exporter.service
+Requires=node-exporter.service
+
+[Container]
+Image=docker.io/prom/prometheus:v3.2.1
+ContainerName=prometheus
+
+Network=host
+
+Volume=%h/homelab/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+Volume=%h/homelab/monitoring/prometheus/data:/prometheus:Z
+
+Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=30d
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

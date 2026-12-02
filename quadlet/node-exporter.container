@@ -1,0 +1,25 @@
+[Unit]
+Description=Prometheus Node Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/prom/node-exporter:v1.9.1
+ContainerName=node-exporter
+
+Network=host
+
+Volume=/:/host:ro,rslave
+
+Exec=--path.rootfs=/host
+
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target
+

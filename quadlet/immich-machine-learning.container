@@ -1,0 +1,19 @@
+[Unit]
+Description=Immich Machine Learning
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/immich-app/immich-machine-learning:v3
+ContainerName=immich-machine-learning
+Network=immich
+Volume=%h/homeserver/appdata/immich/model-cache:/cache:Z
+Environment=MACHINE_LEARNING_MODEL_REVISION=v2
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
+

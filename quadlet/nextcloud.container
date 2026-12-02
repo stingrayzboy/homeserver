@@ -1,0 +1,22 @@
+[Unit]
+Description=Nextcloud Server
+After=network-online.target nextcloud-database.service nextcloud-redis.service
+Wants=network-online.target
+Requires=nextcloud-database.service nextcloud-redis.service
+
+[Container]
+Image=docker.io/library/nextcloud:apache
+ContainerName=nextcloud
+Network=nextcloud
+EnvironmentFile=%h/homeserver/appdata/nextcloud/server.env
+PublishPort=8081:80
+Volume=%h/homeserver/appdata/nextcloud/html:/var/www/html:Z
+Volume=%h/homeserver/data/nextcloud:/var/www/html/data:Z
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
+

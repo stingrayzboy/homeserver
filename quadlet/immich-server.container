@@ -1,0 +1,22 @@
+[Unit]
+Description=Immich Server
+After=network-online.target immich-database.service immich-redis.service
+Wants=network-online.target
+Requires=immich-database.service immich-redis.service
+
+[Container]
+Image=ghcr.io/immich-app/immich-server:v3
+ContainerName=immich-server
+Network=immich
+EnvironmentFile=%h/homeserver/appdata/immich/server.env
+PublishPort=2283:2283
+Volume=%h/homeserver/data/photos:/data:Z
+Volume=/etc/localtime:/etc/localtime:ro
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
+

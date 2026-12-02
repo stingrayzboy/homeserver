@@ -1,0 +1,19 @@
+[Unit]
+Description=Nextcloud PostgreSQL Database
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:16
+ContainerName=nextcloud-database
+Network=nextcloud
+EnvironmentFile=%h/homeserver/appdata/nextcloud/postgres.env
+Volume=%h/homeserver/appdata/nextcloud/postgres:/var/lib/postgresql/data:Z
+ShmSize=128m
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
