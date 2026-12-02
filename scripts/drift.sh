@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Is the server still what git says? Prints differences and exits 1 if there are any.
 set -euo pipefail
-HOST="${HOMESERVER:-faraz@192.168.1.111}"
+HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 rsync -a "$HOST:.config/containers/systemd/" "$tmp/quadlet/"

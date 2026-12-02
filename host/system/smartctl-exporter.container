@@ -1,0 +1,23 @@
+[Unit]
+Description=SMART Metrics Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+AddCapability=SYS_RAWIO
+Image=quay.io/prometheuscommunity/smartctl-exporter:latest
+ContainerName=smartctl-exporter
+
+User=0
+AddDevice=/dev/YOUR_DISK:/dev/YOUR_DISK
+
+PublishPort=127.0.0.1:9633:9633
+
+Exec=/bin/smartctl_exporter --smartctl.path=/usr/sbin/smartctl --smartctl.device=/dev/YOUR_DISK\;sat --no-smartctl.scan --smartctl.interval=60s --web.listen-address=:9633
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

@@ -20,9 +20,9 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 
 ## Rebuild from a bare Ubuntu LTS install
 
-1. **User and base packages.** Create user `faraz`, then
+1. **User and base packages.** Create user `<user>`, then
    `sudo apt install podman samba smartmontools rsync ffmpeg intel-media-va-driver intel-gpu-tools`.
-2. **Linger**, so user services run at boot: `sudo loginctl enable-linger faraz`.
+2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
 4. **Data.** Restore the backup into `~/homeserver` and `~/homelab/monitoring` (or start empty).
 5. **Secrets.** For each `env/*.env.example`, create the real file on the server:
@@ -35,9 +35,10 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
    The database passwords must match the ones the restored databases were created with.
 6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`.
 7. **Deploy:** `scripts/deploy.sh --apply` (it refuses if an env file is missing).
-8. **Samba:** copy `host/smb.conf.sanitized` to `/etc/samba/smb.conf` and review it (passwords and
-   some lines were stripped), then `sudo smbpasswd -a faraz` and `sudo systemctl restart smbd`.
-9. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
+8. **Samba:** copy `host/smb.conf.example` to `/etc/samba/smb.conf` and review it (passwords and
+   some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.
+9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Pin its `latest` tag first.
+10. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
    Nextcloud on :8081, Grafana on :3000.
 
 ## Updating an image
@@ -65,6 +66,6 @@ Rebuild onto a spare disk or VM using only this repo and a backup, and note the 
 ## Known gaps
 
 - **No backup exists yet.** Everything is on one SSD. Do this before anything else.
-- No SMART monitoring or alerting yet.
+- SMART is monitored (`smartd` plus `smartctl-exporter` into Prometheus), but nothing alerts you: `smartd` mails `root`, which goes nowhere without a mail setup, and I have not checked for Grafana alert rules.
 - Grafana dashboards are inside `grafana.db`, not in git. Provision them as files when you next edit one.
 - The server's SSH, SMB and system packages are set up by hand. This runbook is how to redo them.

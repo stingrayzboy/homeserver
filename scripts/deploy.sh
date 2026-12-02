@@ -4,7 +4,7 @@
 #   scripts/deploy.sh --apply    copy, reload systemd, restart only the units that changed
 # Uses your SSH key (ssh-copy-id first). Never puts a password on a command line.
 set -euo pipefail
-HOST="${HOMESERVER:-faraz@192.168.1.111}"
+HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
 cd "$(dirname "$0")/.."
 DEST_Q='.config/containers/systemd'
 DEST_T='.config/systemd/user/podman-auto-update.timer.d'

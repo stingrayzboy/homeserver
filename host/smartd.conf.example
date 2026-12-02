@@ -1,0 +1,1 @@
+/dev/YOUR_DISK -d sat -a -o on -S on -W 4,45,55 -s (S/../.././02|L/../../6/03) -m root

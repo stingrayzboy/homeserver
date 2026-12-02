@@ -25,37 +25,37 @@
    read only = yes
    guest ok = no
 [Movies]
-   path = /home/faraz/homeserver/media/movies
+   path = /home/YOUR_USER/homeserver/media/movies
    browseable = yes
    read only = no
-   valid users = faraz
+   valid users = YOUR_USER
    create mask = 0664
    directory mask = 0775
 [TV]
-   path = /home/faraz/homeserver/media/tv
+   path = /home/YOUR_USER/homeserver/media/tv
    browseable = yes
    read only = no
-   valid users = faraz
+   valid users = YOUR_USER
    create mask = 0664
    directory mask = 0775
 [Music]
-   path = /home/faraz/homeserver/media/music
+   path = /home/YOUR_USER/homeserver/media/music
    browseable = yes
    read only = no
-   valid users = faraz
+   valid users = YOUR_USER
    create mask = 0664
    directory mask = 0775
 [Shared]
-   path = /home/faraz/homeserver/shared
+   path = /home/YOUR_USER/homeserver/shared
    browseable = yes
    read only = no
-   valid users = faraz
+   valid users = YOUR_USER
    create mask = 0664
    directory mask = 0775
 [Home Videos]
-   path = /home/faraz/homeserver/media/homevideos
+   path = /home/YOUR_USER/homeserver/media/homevideos
    browseable = yes
    read only = no
-   valid users = faraz
+   valid users = YOUR_USER
    create mask = 0664
    directory mask = 0775
