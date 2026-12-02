@@ -1,0 +1,151 @@
+# AGENTS.md
+
+Instructions for AI coding agents (Claude Code, Cursor, Codex, Copilot and others) helping a person
+**build, change or troubleshoot this home server**. Humans: start with [`README.md`](README.md).
+
+## What this repo is
+
+Config and a guide for a home server on a used mini PC: Jellyfin, Immich, Nextcloud, Samba,
+Prometheus and Grafana, run as **rootless Podman containers described by Quadlet files** on Ubuntu
+Server. The repo is the source of truth for the containers. The person's data is **not** in it.
+
+**Be honest about its limits.** There is no backup yet, and the steps have not been run on a clean
+machine. Don't tell the user something is tested when it isn't.
+
+## Ground rules
+
+1. **Read first, then change.** Start every task with read-only commands. Say what you intend to do,
+   and wait for a yes before anything that changes the system.
+2. **Know which machine you are on.** The user's laptop and the server are different machines. Run
+   `hostname` before acting, and never run a server command on the laptop or the reverse.
+3. **Ask before anything destructive or hard to reverse:**
+   - partitioning or formatting disks, or editing `/etc/fstab`
+   - `rm -rf` on anything under `~/homeserver` or `~/homelab` (that is the user's data)
+   - `podman system prune`, `podman volume prune`, `podman rm -f` on a database container
+   - `sudo apt full-upgrade`, reboots, or anything that takes services down
+   - changing Samba, SSH or firewall settings in a way that could lock the user out
+4. **Secrets never leave the server or enter git.**
+   - Real `*.env` files are git-ignored. Only `env/*.env.example` is tracked, with `CHANGE_ME` values.
+   - Never print a secret, commit one, or put one on a command line (it shows in `ps` and history).
+   - If the user pastes a password into the chat, don't repeat it or save it, and suggest changing it.
+   - Prefer SSH keys. Ask the user to run `ssh-copy-id` themselves.
+5. **One change at a time, then verify.** After each step run the check listed for it below.
+6. **Stay on the user's own network.** Don't scan or probe machines that aren't theirs. Don't open
+   router ports; remote access goes through Tailscale.
+7. **Commits:** short imperative subject, a body that explains *why*, and the human user as the only
+   author. This repo's convention is no AI co-author or "generated with" trailers.
+
+## Repo map
+
+| Path | Purpose | Notes |
+| --- | --- | --- |
+| `quadlet/*.container`, `*.network` | One systemd service per container | Edit these, never the generated units |
+| `systemd-user/` | Weekly auto-update timer drop-in | |
+| `monitoring/prometheus.yml` | Scrape config | Copy to `~/homelab/monitoring/prometheus/` |
+| `host/` | Samba, smartd and SMART exporter examples | Placeholders: `YOUR_USER`, `YOUR_DISK` |
+| `env/*.env.example` | Names of the secrets each service needs | Real files live on the server only |
+| `scripts/deploy.sh`, `drift.sh` | Push config and detect hand edits | Need `HOMESERVER=<user>@<ip>`; deploy is a dry run unless `--apply` |
+| `docs/RUNBOOK.md` | Rebuild, update and rollback | |
+
+## Things that are different on the user's machine (never assume)
+
+- **Disk name:** `/dev/sda` here. NVMe drives are `/dev/nvme0n1`, and `smartctl` then needs
+  `-d nvme` instead of `-d sat`. Check with `lsblk`.
+- **GPU:** Jellyfin passes in `/dev/dri/renderD128`. Without an Intel GPU, delete that `AddDevice=`
+  line or the container won't start. Check `ls /dev/dri`.
+- **Network:** the units use `10.89.0.0/24` and `10.89.1.0/24`. Change them if they clash with the
+  user's LAN. The Jellyfin unit contains the reference server's address; replace it.
+- **User and paths:** units use `%h` (the home directory), so they follow the user. Samba and the
+  runbook use `<user>` and `YOUR_USER` placeholders.
+- **RAM:** the reference machine has 8 GB. Immich's machine-learning container is the heaviest part.
+
+## Building the server: phases and how to check each
+
+Do these in order. Don't start a phase until the previous check passes.
+
+| Phase | Do | Check (expect) |
+| --- | --- | --- |
+| 1. Install Ubuntu Server | Human step: USB installer, OpenSSH enabled | `lsb_release -d` shows an LTS; `ssh <user>@<ip>` works |
+| 2. Base setup | `apt` update, packages from the README, `enable-linger`, Tailscale | `loginctl show-user $USER \| grep Linger` is `yes`; `tailscale status` lists the machine |
+| 3. Folders | The `mkdir` block in the README | `ls ~/homeserver` shows `data appdata media jellyfin shared` |
+| 4. Secrets | Create each env file from its example, `chmod 600` | No `CHANGE_ME` left: `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints nothing; DB passwords match between each pair |
+| 5. Validate units | Dry run (below), then copy to `~/.config/containers/systemd/` | Generator exits 0 with no warnings |
+| 6. Start | `systemctl --user daemon-reload` then `start` the services | `podman ps` shows every container; `(healthy)` after a minute or two |
+| 7. Samba | Copy `host/smb.conf.example`, `smbpasswd -a`, restart `smbd` | `smbclient -L //localhost -U <user>` lists the shares |
+| 8. Disk health | smartd and the exporter from `host/` | `sudo smartctl -H /dev/<disk>` says PASSED; the exporter answers on `127.0.0.1:9633` |
+| 9. Backups | **Not implemented.** Propose a design and ask. | A restore of one file has actually been tried |
+
+### Validate Quadlet files before installing them (read-only)
+
+```bash
+D=$(mktemp -d); cp quadlet/* "$D"/
+QUADLET_UNIT_DIRS="$D" /usr/lib/systemd/system-generators/podman-system-generator -dryrun -user 2>&1 \
+  | grep -a -i -E 'warn|error|invalid|unsupported' || echo "no problems found"
+rm -rf "$D"
+```
+
+Use `grep -a`: the output contains bytes grep treats as binary. Nothing is installed or restarted.
+
+## Common tasks
+
+### Add a new service
+
+Copy an existing unit as the template and keep these properties: a pinned `Image=` tag (never
+`:latest` for anything with a database), a `ContainerName=`, the right `Network=`, bind mounts
+ending in `:Z` (SELinux-style relabel, harmless on Ubuntu and required elsewhere), an
+`EnvironmentFile=` for secrets, a `HealthCmd=` with `HealthInterval`, `HealthTimeout`,
+`HealthRetries` and `HealthStartPeriod`, and `Restart=always` with a generous `TimeoutStartSec=`.
+
+Before you pin or add a healthcheck:
+- **Confirm the tag exists.** Docker Hub: `curl -s -o /dev/null -w '%{http_code}' https://hub.docker.com/v2/repositories/<org>/<name>/tags/<tag>` (200 means it exists).
+- **Test the health command in the running container first:** `podman exec <name> <command>` and check the exit code is 0. Not every image has `curl` or `wget`.
+
+### Update an image
+
+1. Read the release notes (Immich and Nextcloud migrate their databases; Nextcloud must go one major
+   version at a time).
+2. Make sure there is a backup you can restore. If there isn't, say so and stop.
+3. Change the tag in `quadlet/`, validate (above), commit, deploy, and watch `podman ps` until healthy.
+4. Roll back by reverting the commit and redeploying. A database that already migrated can't go back:
+   restore the backup.
+
+### Diagnose an unhealthy or crashing container
+
+```bash
+podman ps -a --format '{{.Names}}\t{{.Status}}'
+podman inspect <name> --format '{{.State.Health.Status}}'
+journalctl --user -u <name> -n 100 --no-pager
+podman logs --tail 100 <name>
+loginctl show-user $USER | grep Linger        # must be yes, or nothing starts after a reboot
+```
+
+`podman inspect` shows `RestartPolicy: no` for Quadlet containers. That is expected: systemd does the restarting.
+
+### Check for hand edits
+
+`export HOMESERVER=<user>@<ip>; scripts/drift.sh` exits 1 and prints a diff when the server no longer matches git.
+
+## Mistakes already made (don't repeat them)
+
+- **zsh doesn't split `$VAR` into words.** Putting `ssh -o A -o B host` in a variable and running
+  `$VAR` fails. Use a shell function, or run the script under `bash`.
+- **Run multi-line remote scripts as `ssh host 'bash -s' < script.sh`**, not as a long quoted string.
+- **Redacting output by pattern can hide a secret you then commit.** A password sat in plain text in
+  a unit file and was masked on screen but would have been committed. Search for known secret
+  values across the whole repo and history (`git log -p --all | grep`) before every push.
+- **Don't claim monitoring is missing without checking.** Look at running services, systemd units
+  (including root-level ones in `/etc/containers/systemd/`) and the Prometheus targets first.
+- **A green `podman ps` is not a working feature.** Say "the service is up", not "photo backup works",
+  unless you tested the feature.
+
+## Prompts a human can paste
+
+- *"Read AGENTS.md and README.md. Check whether my server is ready for step 5. Only run read-only commands, and tell me what you would change."*
+- *"My `<service>` container is unhealthy. Diagnose it with read-only commands and show me the likely cause before changing anything."*
+- *"Add `<service>` to this repo following AGENTS.md: pinned tag, healthcheck tested with podman exec, validated with the Quadlet dry run. Show me the diff."*
+- *"Design a backup for `~/homeserver/data` and `appdata` to a USB drive plus an offsite copy. Don't install anything yet; propose it and the restore test."*
+
+## For agent tools
+
+Most current agent tools read `AGENTS.md` from the repo root. Claude Code reads `CLAUDE.md`, which
+here simply imports this file. If your tool does neither, tell it to read this file first.

@@ -74,7 +74,7 @@ files · security updates install themselves.
 
 ## 🗺️ Contents
 
-[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting)
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent)
 
 ---
 
@@ -137,7 +137,7 @@ In your router, give the server a **DHCP reservation** so its address never chan
 
 ```bash
 sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y unattended-upgrades podman samba smartmontools rsync ffmpeg \
+sudo apt install -y unattended-upgrades podman samba smbclient smartmontools rsync ffmpeg \
   intel-media-va-driver intel-gpu-tools
 sudo dpkg-reconfigure -plow unattended-upgrades     # security updates install themselves
 sudo loginctl enable-linger <user>                  # user services start at boot
@@ -283,6 +283,21 @@ My own review of this setup found:
 - **SSH still accepts passwords** by default. Use keys.
 - **Alerts:** SMART data is collected but nothing tells you when a disk is failing.
 
+## 🤖 Build it with an AI agent
+
+You can hand most of this to an AI coding agent such as Claude Code, Cursor or Codex. Open this repo
+in the agent and point it at [`AGENTS.md`](AGENTS.md): it lists the ground rules (read-only first,
+ask before anything destructive, never touch secrets), what to check after each phase, and mistakes
+already made, so the agent doesn't repeat them.
+
+Try a first prompt like:
+
+> *Read AGENTS.md and README.md. Check whether my server is ready for step 5. Only run read-only
+> commands, and tell me what you would change.*
+
+Keep your hands on the wheel for the human parts (the Ubuntu installer, your router, your passwords)
+and for anything that deletes data. An agent will happily run a command that wipes a disk if you let it.
+
 ## 🗂️ Repo layout
 
 | Path | What |
@@ -294,6 +309,7 @@ My own review of this setup found:
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
 | `scripts/` | `deploy.sh` and `drift.sh` |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |
+| `AGENTS.md`, `CLAUDE.md` | Instructions for AI agents that help build and run the server |
 
 ## 🩺 Troubleshooting
 
