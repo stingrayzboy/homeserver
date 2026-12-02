@@ -4,11 +4,16 @@ After=network-online.target
 Wants=network-online.target
 
 [Container]
-Image=ghcr.io/immich-app/immich-machine-learning:v3
+Image=ghcr.io/immich-app/immich-machine-learning:v3.4.2
 ContainerName=immich-machine-learning
 Network=immich
 Volume=%h/homeserver/appdata/immich/model-cache:/cache:Z
 Environment=MACHINE_LEARNING_MODEL_REVISION=v2
+HealthCmd=python3 -c "import urllib.request;urllib.request.urlopen('http://localhost:3003/ping')"
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=180s
 
 [Service]
 Restart=always

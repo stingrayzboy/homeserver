@@ -16,6 +16,11 @@ EnvironmentFile=%h/homeserver/appdata/grafana/grafana.env
 Environment=GF_SECURITY_ADMIN_USER=admin
 Environment=GF_SERVER_HTTP_ADDR=0.0.0.0
 Environment=GF_SERVER_HTTP_PORT=3000
+HealthCmd=wget -q --spider http://localhost:3000/api/health
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
 
 [Service]
 Restart=always

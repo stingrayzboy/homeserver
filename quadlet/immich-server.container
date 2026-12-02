@@ -5,13 +5,18 @@ Wants=network-online.target
 Requires=immich-database.service immich-redis.service
 
 [Container]
-Image=ghcr.io/immich-app/immich-server:v3
+Image=ghcr.io/immich-app/immich-server:v3.4.2
 ContainerName=immich-server
 Network=immich
 EnvironmentFile=%h/homeserver/appdata/immich/server.env
 PublishPort=2283:2283
 Volume=%h/homeserver/data/photos:/data:Z
 Volume=/etc/localtime:/etc/localtime:ro
+HealthCmd=curl -fsS -o /dev/null http://localhost:2283/api/server/ping
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=180s
 
 [Service]
 Restart=always

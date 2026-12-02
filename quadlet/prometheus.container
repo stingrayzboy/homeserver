@@ -14,6 +14,11 @@ Volume=%h/homelab/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheu
 Volume=%h/homelab/monitoring/prometheus/data:/prometheus:Z
 
 Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=30d
+HealthCmd=wget -q --spider http://localhost:9090/-/healthy
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
 
 [Service]
 Restart=always

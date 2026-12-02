@@ -7,6 +7,11 @@ Wants=network-online.target
 Image=docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
 ContainerName=immich-redis
 Network=immich
+HealthCmd=valkey-cli ping
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=30s
 
 [Service]
 Restart=always

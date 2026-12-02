@@ -16,6 +16,12 @@ Exec=--path.rootfs=/host
 NoNewPrivileges=true
 ReadOnly=true
 
+HealthCmd=wget -q --spider http://localhost:9100/metrics
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=30s
+
 [Service]
 Restart=always
 TimeoutStartSec=120

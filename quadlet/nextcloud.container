@@ -5,13 +5,18 @@ Wants=network-online.target
 Requires=nextcloud-database.service nextcloud-redis.service
 
 [Container]
-Image=docker.io/library/nextcloud:apache
+Image=docker.io/library/nextcloud:35.0.3-apache
 ContainerName=nextcloud
 Network=nextcloud
 EnvironmentFile=%h/homeserver/appdata/nextcloud/server.env
 PublishPort=8081:80
 Volume=%h/homeserver/appdata/nextcloud/html:/var/www/html:Z
 Volume=%h/homeserver/data/nextcloud:/var/www/html/data:Z
+HealthCmd=curl -fsS -o /dev/null http://localhost/status.php
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=180s
 
 [Service]
 Restart=always
