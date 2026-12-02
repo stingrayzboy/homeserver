@@ -7,7 +7,7 @@ Requires=immich-database.service immich-redis.service
 [Container]
 Image=ghcr.io/immich-app/immich-server:v3.4.2
 ContainerName=immich-server
-Network=immich
+Network=immich.network
 EnvironmentFile=%h/homeserver/appdata/immich/server.env
 PublishPort=2283:2283
 Volume=%h/homeserver/data/photos:/data:Z

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Container]
 Image=docker.io/valkey/valkey:9
 ContainerName=nextcloud-redis
-Network=nextcloud
+Network=nextcloud.network
 HealthCmd=valkey-cli ping
 HealthInterval=30s
 HealthTimeout=10s

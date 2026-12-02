@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Is the server still what git says? Prints differences and exits 1 if there are any.
+set -euo pipefail
+HOST="${HOMESERVER:-faraz@192.168.1.111}"
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+rsync -a "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
+if diff -ru quadlet "$tmp/quadlet"; then echo "No drift: quadlet/ matches the server."; else echo; echo "Server differs from git (lines marked + exist only on the server)."; exit 1; fi

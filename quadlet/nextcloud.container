@@ -7,7 +7,7 @@ Requires=nextcloud-database.service nextcloud-redis.service
 [Container]
 Image=docker.io/library/nextcloud:35.0.3-apache
 ContainerName=nextcloud
-Network=nextcloud
+Network=nextcloud.network
 EnvironmentFile=%h/homeserver/appdata/nextcloud/server.env
 PublishPort=8081:80
 Volume=%h/homeserver/appdata/nextcloud/html:/var/www/html:Z

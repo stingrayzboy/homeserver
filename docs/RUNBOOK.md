@@ -1,0 +1,70 @@
+# Runbook
+
+Data lives under `~/homeserver` (data, appdata, media, jellyfin) and `~/homelab/monitoring`.
+Config lives in this repo. **The repo does not contain your data**: photos, Nextcloud files and
+the databases need their own backup, which does not exist yet (see "Known gaps").
+
+## Where things are
+
+| What | Path on the server | Irreplaceable? |
+| --- | --- | --- |
+| Photos (Immich library, plus nightly DB dumps in `backups/`) | `~/homeserver/data/photos` | **yes** |
+| Nextcloud files | `~/homeserver/data/nextcloud` | **yes** |
+| Immich and Nextcloud databases | `~/homeserver/appdata/{immich,nextcloud}/postgres` | **yes** |
+| Nextcloud app (`html`) | `~/homeserver/appdata/nextcloud/html` | config only |
+| Media (movies, TV, music, home videos) | `~/homeserver/media` | replaceable, except home videos |
+| Jellyfin config and cache | `~/homeserver/jellyfin` | rebuildable, slow |
+| Grafana (dashboards live in `grafana.db`) | `~/homelab/monitoring/grafana` | nice to keep |
+| Prometheus data (30 day retention) | `~/homelab/monitoring/prometheus/data` | no |
+| Secrets | `~/homeserver/appdata/**/*.env` | **yes, keep a copy in a password manager** |
+
+## Rebuild from a bare Ubuntu LTS install
+
+1. **User and base packages.** Create user `faraz`, then
+   `sudo apt install podman samba smartmontools rsync ffmpeg intel-media-va-driver intel-gpu-tools`.
+2. **Linger**, so user services run at boot: `sudo loginctl enable-linger faraz`.
+3. **Tailscale.** Install it and run `sudo tailscale up`.
+4. **Data.** Restore the backup into `~/homeserver` and `~/homelab/monitoring` (or start empty).
+5. **Secrets.** For each `env/*.env.example`, create the real file on the server:
+   - `env/immich-server.env.example` -> `~/homeserver/appdata/immich/server.env`
+   - `env/immich-postgres.env.example` -> `~/homeserver/appdata/immich/postgres.env`
+   - `env/nextcloud-server.env.example` -> `~/homeserver/appdata/nextcloud/server.env`
+   - `env/nextcloud-postgres.env.example` -> `~/homeserver/appdata/nextcloud/postgres.env`
+   - `env/grafana.env.example` -> `~/homeserver/appdata/grafana/grafana.env`
+
+   The database passwords must match the ones the restored databases were created with.
+6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`.
+7. **Deploy:** `scripts/deploy.sh --apply` (it refuses if an env file is missing).
+8. **Samba:** copy `host/smb.conf.sanitized` to `/etc/samba/smb.conf` and review it (passwords and
+   some lines were stripped), then `sudo smbpasswd -a faraz` and `sudo systemctl restart smbd`.
+9. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
+   Nextcloud on :8081, Grafana on :3000.
+
+## Updating an image
+
+1. Change the tag in `quadlet/<service>.container`. Immich and Nextcloud: read their release
+   notes first, and take a backup. Jump one Nextcloud major at a time.
+2. `git commit`, then `scripts/deploy.sh` to preview and `--apply` to ship.
+3. Watch `podman ps` until the unit is healthy. Jellyfin updates itself weekly (Sunday ~04:00).
+
+## Rolling back
+
+- A bad tag: `git revert <commit>`, then `scripts/deploy.sh --apply`. Databases that already
+  migrated forward (Immich, Nextcloud) cannot go back: restore their backup.
+- A bad Jellyfin auto-update: Podman rolls the unit back if it is not healthy after restart. To
+  check: `journalctl --user -u podman-auto-update.service -n 50`.
+
+## Rebuild test (do this once, then yearly)
+
+Rebuild onto a spare disk or VM using only this repo and a backup, and note the time:
+- [ ] All containers healthy
+- [ ] A known photo opens in Immich, a known file opens in Nextcloud
+- [ ] An SMB share mounts from the Mac
+- [ ] Time to done: ______
+
+## Known gaps
+
+- **No backup exists yet.** Everything is on one SSD. Do this before anything else.
+- No SMART monitoring or alerting yet.
+- Grafana dashboards are inside `grafana.db`, not in git. Provision them as files when you next edit one.
+- The server's SSH, SMB and system packages are set up by hand. This runbook is how to redo them.
