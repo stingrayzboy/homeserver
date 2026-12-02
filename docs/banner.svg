@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Home Server: media, photos, files and monitoring on a used mini PC">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="0.55" stop-color="#134e4a"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </linearGradient>
+    <linearGradient id="unit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2e8f0"/>
+      <stop offset="1" stop-color="#94a3b8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="320" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="320" rx="20" fill="url(#glow)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.06">
+    <path d="M0 80H1280M0 160H1280M0 240H1280"/>
+    <path d="M160 0V320M320 0V320M480 0V320M640 0V320M800 0V320M960 0V320M1120 0V320"/>
+  </g>
+  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="72" y="140" font-size="68" font-weight="800" fill="#ffffff" letter-spacing="-1">Home Server</text>
+    <text x="74" y="188" font-size="26" fill="#a7f3d0">Media · Photos · Files · Shares · Monitoring</text>
+    <text x="74" y="228" font-size="20" fill="#cbd5e1">on a used mini PC, with Ubuntu Server and rootless Podman</text>
+  </g>
+  <g transform="translate(905 58)">
+    <rect x="0" y="0" width="290" height="62" rx="12" fill="url(#unit)"/>
+    <rect x="0" y="78" width="290" height="62" rx="12" fill="url(#unit)"/>
+    <rect x="0" y="156" width="290" height="62" rx="12" fill="url(#unit)"/>
+    <g fill="#475569">
+      <rect x="22" y="22" width="120" height="8" rx="4"/><rect x="22" y="100" width="120" height="8" rx="4"/><rect x="22" y="178" width="120" height="8" rx="4"/>
+      <rect x="22" y="38" width="80" height="6" rx="3"/><rect x="22" y="116" width="80" height="6" rx="3"/><rect x="22" y="194" width="80" height="6" rx="3"/>
+    </g>
+    <g fill="#34d399">
+      <circle cx="244" cy="31" r="6"/><circle cx="244" cy="109" r="6"/><circle cx="244" cy="187" r="6"/>
+    </g>
+    <g fill="#fbbf24">
+      <circle cx="264" cy="31" r="6" fill-opacity="0.35"/><circle cx="264" cy="109" r="6"/><circle cx="264" cy="187" r="6" fill-opacity="0.35"/>
+    </g>
+  </g>
+</svg>

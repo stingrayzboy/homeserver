@@ -1,40 +1,96 @@
-# Build your own home server
+<p align="center">
+  <img src="docs/banner.svg" alt="Home Server: media, photos, files and monitoring on a used mini PC" width="100%">
+</p>
 
-A media server, photo backup, file sync and network shares on a used mini PC, run with rootless
-Podman. This is how I built mine, written so you can build yours.
+<p align="center">
+  <img alt="Ubuntu" src="https://img.shields.io/badge/Ubuntu-Server%20LTS-E95420?logo=ubuntu&logoColor=white&style=for-the-badge">
+  <img alt="Podman" src="https://img.shields.io/badge/Podman-rootless-892CA0?logo=podman&logoColor=white&style=for-the-badge">
+  <img alt="Tailscale" src="https://img.shields.io/badge/Tailscale-remote%20access-242424?logo=tailscale&logoColor=white&style=for-the-badge">
+  <br>
+  <img alt="Jellyfin" src="https://img.shields.io/badge/Jellyfin-media-00A4DC?logo=jellyfin&logoColor=white&style=for-the-badge">
+  <img alt="Immich" src="https://img.shields.io/badge/Immich-photos-4250AF?logo=immich&logoColor=white&style=for-the-badge">
+  <img alt="Nextcloud" src="https://img.shields.io/badge/Nextcloud-files-0082C9?logo=nextcloud&logoColor=white&style=for-the-badge">
+  <img alt="Grafana" src="https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white&style=for-the-badge">
+  <img alt="Prometheus" src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white&style=for-the-badge">
+  <br>
+  <img alt="status" src="https://img.shields.io/badge/status-running%2C%20no%20backup%20yet-F59E0B?style=for-the-badge">
+</p>
 
-> **Status: it runs, but it is not finished.** The services below are up and healthy on my server.
-> There is **no backup yet**, so nothing here is safe to rely on for photos you can't lose until you
-> add one (see [Backups](#backups-do-this-before-you-trust-it)). I have not rebuilt the server from
-> this repo onto a clean machine, so treat the steps as a guide I have checked against my own
-> running setup, not a tested installer.
+# 🏠 Build your own home server
 
-## What you get
+Keep your **movies, photos and files on hardware you own**, and reach them from any device, at
+home or away. This repo is how I built mine from a used mini PC, written so you can build yours.
 
-| Service | What it does | Port |
-| --- | --- | --- |
-| [Jellyfin](https://jellyfin.org) | Movies, TV and music streaming | 8096 |
-| [Immich](https://immich.app) | Photo and video backup from your phone | 2283 |
-| [Nextcloud](https://nextcloud.com) | File sync and sharing | 8081 |
-| Samba | Network shares you can mount on a Mac or Windows PC | 445 |
-| Prometheus, Grafana, node-exporter | Graphs of CPU, memory, disk and temperature | 9090, 3000, 9100 |
-| smartd and smartctl-exporter | Disk health tests and SMART metrics for Prometheus | 9633 (local) |
-| [Tailscale](https://tailscale.com) | Reach the server from anywhere without opening router ports | n/a |
+> ⚠️ **Honest status.** Everything below runs on my server today, but it is **not finished**:
+> there is **no backup yet**, and I have **not rebuilt it from this repo on a clean machine**. Treat
+> the steps as a guide checked against my running setup, not a tested installer.
 
-```
- phone / laptop ──(home Wi-Fi, or Tailscale away from home)──▶  server
-                                                                 │
-        ┌────────────────────────────────────────────────────────┤
-        ▼             ▼              ▼             ▼              ▼
-    Jellyfin       Immich        Nextcloud       Samba      Prometheus ─▶ Grafana
-    (media)     (+ Postgres,     (+ Postgres,   (shares)    (node + SMART metrics)
-                 Valkey, ML)      Valkey)
-        └──── all on one SSD under /home/<user>/homeserver ────┘
-```
+## 🎯 The objective
 
-## What you need
+Replace a pile of subscriptions and cloud accounts with one quiet box in a cupboard:
 
-**Hardware**
+> **Your own streaming library, your own photo backup, your own Dropbox, and your own shared
+> drives. One small PC, one SSD, no monthly bill.**
+
+## ✅ What it can do today
+
+State of my server on 2 December 2026. **Running** means the service is up; I checked that the
+services are up, not every feature end to end (for example, I have not verified Jellyfin's hardware
+transcoding or a full phone backup).
+
+| | Goal | How | Today |
+| :-: | --- | --- | --- |
+| 🎬 | **Stream my movies, TV and music** to any device | <img src="https://cdn.simpleicons.org/jellyfin" width="22" height="22" alt="jellyfin"> Jellyfin, 54 GB of media | ✅ Running |
+| 📸 | **Back up my phone's photos** automatically | <img src="https://cdn.simpleicons.org/immich" width="22" height="22" alt="immich"> Immich, with a nightly database dump | ✅ Running &nbsp;·&nbsp; ⚠️ the only copy is on this disk |
+| ☁️ | **Sync and share files** like Dropbox | <img src="https://cdn.simpleicons.org/nextcloud" width="22" height="22" alt="nextcloud"> Nextcloud | ✅ Running |
+| 📁 | **Open shared folders** from a Mac or PC | 📂 Samba: Movies, TV, Music, Home Videos, Shared (one user) | ✅ Running |
+| 🌍 | **Reach it from anywhere**, with no open router ports | <img src="https://cdn.simpleicons.org/tailscale" width="22" height="22" alt="tailscale"> Tailscale | ✅ Connected |
+| 📊 | **See the server's health**: CPU, memory, disk, temperature, SMART | <img src="https://cdn.simpleicons.org/prometheus" width="22" height="22" alt="prometheus"> Prometheus + <img src="https://cdn.simpleicons.org/grafana" width="22" height="22" alt="grafana"> Grafana, `smartd` | ✅ Collecting &nbsp;·&nbsp; ❌ nothing alerts me yet |
+| 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ⚠️ written, not tested on a clean machine |
+| 🛟 | **Survive a dead disk** | n/a | ❌ no backup yet |
+
+**At a glance:** 11 containers · 6 services · 1 SSD (19% used, 78 of 437 GB) · 4.7 GB of photos and
+files · security updates install themselves.
+
+## 🧩 How it fits together
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="Your phone, laptop and TV reach the home server over Wi-Fi or Tailscale. The server runs Jellyfin, Immich, Nextcloud, Samba, Prometheus and Grafana, all on one SSD." width="100%">
+</p>
+
+## 🧱 The stack
+
+| | Service | What it does | Port |
+| :-: | --- | --- | --- |
+| <img src="https://cdn.simpleicons.org/jellyfin" width="22" height="22" alt="jellyfin"> | [Jellyfin](https://jellyfin.org) | Movies, TV and music streaming | 8096 |
+| <img src="https://cdn.simpleicons.org/immich" width="22" height="22" alt="immich"> | [Immich](https://immich.app) | Photo and video backup from your phone | 2283 |
+| <img src="https://cdn.simpleicons.org/nextcloud" width="22" height="22" alt="nextcloud"> | [Nextcloud](https://nextcloud.com) | File sync and sharing | 8081 |
+| 📂 | Samba | Network shares for Mac and Windows | 445 |
+| <img src="https://cdn.simpleicons.org/prometheus" width="22" height="22" alt="prometheus"> | [Prometheus](https://prometheus.io) + node-exporter | Collects CPU, memory and disk metrics | 9090, 9100 |
+| <img src="https://cdn.simpleicons.org/grafana" width="22" height="22" alt="grafana"> | [Grafana](https://grafana.com) | Dashboards for those metrics | 3000 |
+| 💽 | smartd + smartctl-exporter | Disk health tests and SMART metrics | 9633 (local) |
+| <img src="https://cdn.simpleicons.org/tailscale" width="22" height="22" alt="tailscale"> | [Tailscale](https://tailscale.com) | Private remote access | n/a |
+| <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> | [Podman](https://podman.io) Quadlet | Runs every container as a systemd service | n/a |
+
+## 🗺️ Contents
+
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting)
+
+---
+
+## 🧰 What you need
+
+**My build**
+
+| | | |
+| :-: | --- | --- |
+| <img src="https://cdn.simpleicons.org/hp" width="22" height="22" alt="hp"> | Machine | HP EliteDesk 800 G4 Desktop Mini |
+| <img src="https://cdn.simpleicons.org/intel" width="22" height="22" alt="intel"> | CPU | Intel Core i5-8500T, 6 cores |
+| 🧠 | Memory | 8 GB |
+| 💾 | Storage | 480 GB SATA SSD (Crucial BX500) |
+| <img src="https://cdn.simpleicons.org/ubuntu" width="22" height="22" alt="ubuntu"> | OS | Ubuntu Server 26.04.1 LTS |
+
+**Hardware you need**
 
 - **A used small-form-factor PC.** Business mini PCs are cheap, quiet and sip power. Mine is an
   **HP EliteDesk 800 G4 Desktop Mini** (Intel Core i5-8500T, 6 cores, 8 GB RAM, one 480 GB SATA SSD).
@@ -60,11 +116,11 @@ Podman. This is how I built mine, written so you can build yours.
 - A free **Tailscale** account, if you want remote access.
 - Comfort with a terminal. You will copy commands and edit text files.
 
-## Step by step
+## 🪜 Step by step
 
 Replace `<user>` with your username and `<server-ip>` with the server's address on your network.
 
-### 1. Install Ubuntu Server
+### 1. 💿 Install Ubuntu Server
 
 1. Download the Ubuntu Server LTS ISO and write it to the USB stick with a tool such as balenaEtcher.
 2. Plug the stick into the mini PC and power it on. Open the one-time boot menu (on HP machines
@@ -77,7 +133,7 @@ Replace `<user>` with your username and `<server-ip>` with the server's address 
 
 In your router, give the server a **DHCP reservation** so its address never changes.
 
-### 2. Basic setup
+### 2. 🔧 Basic setup
 
 ```bash
 sudo apt update && sudo apt full-upgrade -y
@@ -95,7 +151,7 @@ Put your SSH key on the server so you never type a password (run this on your ow
 Install Tailscale from [tailscale.com/download](https://tailscale.com/download/linux), then
 `sudo tailscale up`, and install the Tailscale app on your phone and laptop.
 
-### 3. Get this repo and make the folders
+### 3. 📥 Get this repo and make the folders
 
 ```bash
 git clone https://github.com/<your-account>/homeserver.git ~/homeserver-config
@@ -105,7 +161,7 @@ mkdir -p ~/homeserver/{data/photos,data/nextcloud,media/{movies,tv,music,homevid
          ~/homelab/monitoring/{grafana,prometheus/data}
 ```
 
-### 4. Create your secrets
+### 4. 🔐 Create your secrets
 
 Each service reads a private env file that is **never** committed. Copy each template and fill it
 in. `CHANGE_ME` marks what you must set. Generate passwords with `openssl rand -base64 24`.
@@ -126,7 +182,7 @@ come from my own units, but I have not started a fresh install from them. For
 
 `chmod 600` every env file.
 
-### 5. Start the services
+### 5. 🚀 Start the services
 
 The `quadlet/` folder holds one file per service. Podman's Quadlet turns each into a systemd
 service that restarts on failure and starts at boot.
@@ -159,7 +215,7 @@ Then open:
 - Grafana: `http://<server-ip>:3000` (add Prometheus at `http://localhost:9090`, then import
   dashboard **1860**, "Node Exporter Full")
 
-### 6. Network shares
+### 6. 📁 Network shares
 
 Copy `host/smb.conf.example` over `/etc/samba/smb.conf` (replace `YOUR_USER`), then:
 
@@ -170,7 +226,7 @@ sudo systemctl restart smbd
 
 On a Mac, Finder, Go, Connect to Server, `smb://<server-ip>`. On Windows, `\\<server-ip>`.
 
-### 7. Disk health
+### 7. 💽 Disk health
 
 ```bash
 sudo cp ~/homeserver-config/host/smartd.conf.example /etc/smartd.conf   # set your disk name
@@ -183,7 +239,11 @@ The sample config runs a short disk test daily at 02:00 and a long one on Saturd
 Prometheus already scrapes the exporter. Note that `smartd` only mails `root`, which goes nowhere
 unless you set up mail, so **nothing alerts you yet**.
 
-## Keeping it running
+## 🔄 Keeping it running
+
+> 📌 The healthchecks, exact version pins and weekly Jellyfin update described here are in this repo, and
+> the generated units pass Podman's Quadlet validation. **I have not applied them to my own running server
+> yet**, so today it still runs the older units.
 
 - **Health:** every unit has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`.
 - **Security updates** install themselves (`unattended-upgrades`).
@@ -195,7 +255,7 @@ unless you set up mail, so **nothing alerts you yet**.
   `--apply`). Both need `export HOMESERVER=<user>@<server-ip>` first.
 - **Rebuilding, updating and rolling back:** see [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
-## Backups: do this before you trust it
+## 🛟 Backups: do this before you trust it
 
 **This repo does not back anything up yet.** On my server the photos, Nextcloud files and
 databases all live on the same disk as the system, and Immich's nightly database dump sits
@@ -211,7 +271,7 @@ Follow **3-2-1**: three copies, on two kinds of media, one of them offsite. A pr
 For the databases, rely on Immich's own dumps (in `data/photos/backups`) and add a `pg_dump` of
 the Nextcloud database before you copy files. I have not written or tested this yet.
 
-## What I would do differently
+## 🔭 What I would do differently
 
 My own review of this setup found:
 
@@ -223,7 +283,7 @@ My own review of this setup found:
 - **SSH still accepts passwords** by default. Use keys.
 - **Alerts:** SMART data is collected but nothing tells you when a disk is failing.
 
-## Repo layout
+## 🗂️ Repo layout
 
 | Path | What |
 | --- | --- |
@@ -235,7 +295,7 @@ My own review of this setup found:
 | `scripts/` | `deploy.sh` and `drift.sh` |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |
 
-## Troubleshooting
+## 🩺 Troubleshooting
 
 - **A container is `unhealthy` or keeps restarting:** `journalctl --user -u <name> -n 100`, then
   `podman logs <name>`.
@@ -244,7 +304,7 @@ My own review of this setup found:
 - **A share asks for a password and refuses it:** you need `smbpasswd -a <user>`, and it is separate
   from your login password.
 
-## Disclaimer
+## 📜 Disclaimer
 
 This is a hobby project written down as I learned it. It comes with no warranty. Back up before you
 trust it with anything you care about.
