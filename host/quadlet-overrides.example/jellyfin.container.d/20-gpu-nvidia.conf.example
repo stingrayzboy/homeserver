@@ -1,0 +1,13 @@
+# Hardware transcoding with an NVIDIA GPU (NVENC / NVDEC) through the Container Device Interface (CDI).
+# NOT TESTED in this project: written from NVIDIA's and Podman's documentation. Rename to 20-gpu.conf to use it.
+# Prerequisites on the host, in this order (see docs/HARDWARE_ACCELERATION.md):
+#   1. the NVIDIA driver:                      nvidia-smi        must list your GPU
+#   2. the NVIDIA Container Toolkit
+#   3. a CDI spec:                             sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+#                                              nvidia-ctk cdi list    must show nvidia.com/gpu=all
+# Then, in Jellyfin: Dashboard > Playback > Transcoding > Nvidia NVENC.
+# Do NOT also add the /dev/dri lines from the Intel/AMD example.
+[Container]
+AddDevice=nvidia.com/gpu=all
+Environment=NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+Environment=NVIDIA_VISIBLE_DEVICES=all

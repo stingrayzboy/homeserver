@@ -51,10 +51,15 @@ machine. Don't tell the user something is tested when it isn't.
 
 - **Disk name:** `/dev/sda` here. NVMe drives are `/dev/nvme0n1`, and `smartctl` then needs
   `-d nvme` instead of `-d sat`. Check with `lsblk`.
-- **GPU:** Jellyfin passes in `/dev/dri/renderD128`. Without an Intel GPU, delete that `AddDevice=`
-  line or the container won't start. Check `ls /dev/dri`.
+- **Disk size:** the Ubuntu installer's guided LVM layout leaves **about half the disk unallocated** (30.47 GB of 60.95 GB on two installs).
+  After the install run `sudo vgs`. If `VFree` is more than a few MB, run `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`
+  (tested: online, no downtime). Do it before pulling about 7 GB of images.
+- **GPU:** no tracked unit maps a GPU. Detect first (`lspci -nn | grep -i -E 'vga|3d|display'`, `ls -l /dev/dri`, `vainfo`, `nvidia-smi`), then follow
+  `docs/HARDWARE_ACCELERATION.md`. Copy a GPU drop-in **only when the device exists** (`renderD128` for Intel and AMD, `nvidia-smi` for NVIDIA): a GPU file on a
+  machine without it stops Jellyfin from starting. If you cannot tell which GPU the person wants to use, or there is more than one, **ask them**. "The container started"
+  is not success: run the hardware-encode test in that document, and say plainly when you could only test the software path (a virtual machine has no GPU).
 - **Network:** the units use `10.89.0.0/24` and `10.89.1.0/24`. Change them if they clash with the
-  user's LAN. The Jellyfin unit contains the reference server's address; replace it.
+  user's LAN. Jellyfin's public address lives in the `10-local.conf` drop-in, not in the unit.
 - **User and paths:** units use `%h` (the home directory), so they follow the user. Samba and the
   runbook use `<user>` and `YOUR_USER` placeholders.
 - **RAM:** the reference machine has 8 GB. Immich's machine-learning container is the heaviest part.
@@ -65,8 +70,9 @@ Do these in order. Don't start a phase until the previous check passes.
 
 | Phase | Do | Check (expect) |
 | --- | --- | --- |
-| 1. Install Ubuntu Server | Human step: USB installer, OpenSSH enabled | `lsb_release -d` shows an LTS; `ssh <user>@<ip>` works |
+| 1. Install Ubuntu Server | Human step: USB installer, OpenSSH enabled, root volume set to the maximum size | `lsb_release -d` shows an LTS; `ssh <user>@<ip>` works; **`sudo vgs` shows `VFree` near 0** (else `lvextend`, see below) |
 | 2. Base setup | `apt` update, packages from the README, `enable-linger`, Tailscale | `loginctl show-user $USER \| grep Linger` is `yes`; `tailscale status` lists the machine |
+| 2b. Hardware acceleration (optional) | Detect the GPU, install its host driver, copy at most one GPU drop-in | `vainfo` (or `nvidia-smi`) lists the GPU; `podman exec jellyfin ls /dev/dri` shows the device; the hardware-encode test in `docs/HARDWARE_ACCELERATION.md` prints `frame=` lines. **No GPU or a VM: skip, and say so** |
 | 3. Folders | The `mkdir` block in the README | `ls ~/homeserver` shows `data appdata media jellyfin shared` |
 | 4. Secrets | Create each env file from its example, `chmod 600` | No `CHANGE_ME` left: `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints nothing; DB passwords match between each pair |
 | 5. Validate units | Dry run (below), then copy to `~/.config/containers/systemd/` | Generator exits 0 with no warnings |

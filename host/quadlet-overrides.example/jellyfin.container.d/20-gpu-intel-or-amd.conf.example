@@ -1,0 +1,11 @@
+# Hardware transcoding through VAAPI: Intel integrated graphics, or an AMD GPU or APU.
+# Keep this file ONLY if `ls /dev/dri` on the server shows renderD128 (or renderD129 etc.). Without
+# that device Jellyfin will not start. Rename to 20-gpu.conf to use it.
+# Host driver packages (see docs/HARDWARE_ACCELERATION.md):
+#   Intel: intel-media-va-driver (Broadwell / 5th gen and newer)    AMD: mesa-va-drivers
+# Then, in Jellyfin: Dashboard > Playback > Transcoding > VAAPI, device /dev/dri/renderD128.
+# Verified on Intel (i5-8500T in an HP EliteDesk 800 G4). The AMD path is from upstream documentation, untested here.
+[Container]
+AddDevice=/dev/dri/renderD128:/dev/dri/renderD128
+# Rootless Podman: keep the render group of the user running the container, or the device is unreadable.
+GroupAdd=keep-groups

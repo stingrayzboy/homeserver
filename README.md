@@ -99,7 +99,7 @@ and when you should pick Compose instead are on the
 
 ## 🗺️ Contents
 
-[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Host networking](#-which-containers-share-the-hosts-network-and-why) · [Clean-install test](#-what-a-clean-install-test-found) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Hardware acceleration](#-hardware-acceleration-the-easily-missed-part) · [Keeping it running](#-keeping-it-running) · [Host networking](#-which-containers-share-the-hosts-network-and-why) · [Clean-install test](#-what-a-clean-install-test-found) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
 
 ---
 
@@ -126,8 +126,9 @@ and when you should pick Compose instead are on the
 - **Storage:** an SSD of at least 256 GB. Check whether your model has room for a second drive
   (many have an M.2 slot plus a 2.5" bay) before you buy, because a second drive is what lets you
   separate your data from the OS.
-- **An Intel CPU with integrated graphics** if you want hardware video transcoding in Jellyfin
-  (Quick Sync). Optional.
+- **A GPU, if you want hardware video transcoding in Jellyfin.** Optional, but easy to get wrong: the cheapest reliable choice is a machine
+  with an **Intel CPU that has integrated graphics** (that is what is verified here). AMD and NVIDIA work too, with more setup, and a virtual
+  machine has none. See [Hardware acceleration](#-hardware-acceleration-the-easily-missed-part).
 - **A wired Ethernet connection** to your router.
 - **A USB stick (8 GB or more)** to install Ubuntu, and **another computer** to prepare it and to
   log in over SSH.
@@ -152,21 +153,35 @@ Replace `<user>` with your username and `<server-ip>` with the server's address 
    this is usually **F9**; the BIOS setup is usually **F10**) and boot from the stick.
 3. In the installer: choose the minimal Ubuntu Server install, tick **Install OpenSSH server**, and
    set the hostname (mine is `homeserver`) and your user.
-4. Storage: the default (LVM) works, **but check how much of the disk it used.** On my HP it used the whole
-   disk. On a fresh 60 GB VM it gave the root volume only about half (30 GB). After installing, run
-   `sudo vgs` and, if it shows free space, grow the volume while everything is running:
-   `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. (I tested this: 30 GB to 60 GB with no downtime.)
+4. **Storage: don't accept the default layout without checking it.** The guided LVM install leaves **about half of the disk unallocated**:
+   on two fresh 60 GB installs the root volume got 30.47 GB of a 60.95 GB volume group, and the other half sat unused. (On my HP the
+   root volume ended up using the whole disk.) Avoid it **in the installer**: on the *Storage configuration* screen, find the
+   `ubuntu-lv` logical volume, choose **Edit**, set **Size** to the maximum it offers, then **Save**. I can't automate that screen, so
+   check the result afterwards (below). If you missed it, fix it later, while everything is running:
+   `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. I tested that fix: 30 GB to 60 GB with no downtime.
 5. Reboot, remove the stick, and log in from your other computer: `ssh <user>@<server-ip>`.
 
 In your router, give the server a **DHCP reservation** so its address never changes.
+
+> ✅ **You should see:** `lsb_release -d` says Ubuntu 26.04 LTS. `sudo vgs` shows `VFree` as `0` or a few MB. If it shows tens of GB
+> free, the root volume was left small: run the `lvextend` line above, and `df -h /` will then show close to your whole disk.
 
 ### 2. 🔧 Basic setup
 
 ```bash
 sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y unattended-upgrades podman samba smbclient smartmontools rsync ffmpeg \
-  intel-media-va-driver intel-gpu-tools
+sudo apt install -y unattended-upgrades podman samba smbclient smartmontools rsync ffmpeg vainfo
 sudo loginctl enable-linger <user>                  # user services start at boot
+```
+
+**Graphics driver (only if you want hardware transcoding; pick the line that matches your machine).** Not sure what you have?
+Run `lspci -nn | grep -i -E 'vga|3d|display'` and read [Hardware acceleration](#-hardware-acceleration-the-easily-missed-part).
+
+```bash
+sudo apt install -y intel-media-va-driver intel-gpu-tools    # Intel integrated graphics (5th gen Core and newer)
+sudo apt install -y mesa-va-drivers                          # AMD GPU or APU            (untested here)
+# NVIDIA: driver + NVIDIA Container Toolkit + a CDI spec. See docs/HARDWARE_ACCELERATION.md (untested here)
+# No GPU, or a virtual machine: install nothing.
 ```
 
 Security updates (`unattended-upgrades`) are already switched on by a default Ubuntu Server install.
@@ -178,6 +193,10 @@ Put your SSH key on the server so you never type a password (run this on your ow
 
 Install Tailscale from [tailscale.com/download](https://tailscale.com/download/linux), then
 `sudo tailscale up`, and install the Tailscale app on your phone and laptop.
+
+> ✅ **You should see:** `podman --version` prints 5.x. `loginctl show-user $USER | grep Linger` prints `Linger=yes`.
+> `systemctl is-enabled unattended-upgrades` prints `enabled`. `ls /dev/dri` shows `renderD128` on a machine with a supported GPU,
+> and **no** `renderD*` in a virtual machine.
 
 ### 3. 📥 Get this repo and make the folders
 
@@ -194,6 +213,9 @@ mkdir -p ~/homeserver/{data/photos,data/nextcloud,media/{movies,tv,music,homevid
 podman unshare chown -R 65534:65534 ~/homelab/monitoring/prometheus/data
 podman unshare chown -R 472:0 ~/homelab/monitoring/grafana
 ```
+
+> ✅ **You should see:** `ls ~/homeserver` prints `appdata data jellyfin media shared`, and
+> `podman unshare ls -ldn ~/homelab/monitoring/prometheus/data` shows the owner `65534`.
 
 ### 4. 🔐 Create your secrets
 
@@ -215,6 +237,9 @@ come from my own units, but I have not started a fresh install from them. For
 `POSTGRES_INITDB_ARGS`, check Immich's current documentation.
 
 `chmod 600` every env file.
+
+> ✅ **You should see:** `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints **nothing**, and
+> `stat -c '%a' ~/homeserver/appdata/*/*.env` prints `600` for every file.
 
 ### 5. 🚀 Start the services
 
@@ -239,18 +264,26 @@ podman ps                      # every container should say (healthy) after a mi
 journalctl --user -u immich-server -n 50      # logs for one service
 ```
 
-**Machine-specific settings go in a drop-in, not in the unit.** Jellyfin needs your server's address, and an
-Intel GPU if you have one. Copy the example and edit it:
+**Machine-specific settings go in a drop-in, not in the unit.** Jellyfin needs your server's address, and (only for hardware
+transcoding) one GPU file that matches your graphics. Read [Hardware acceleration](#-hardware-acceleration-the-easily-missed-part)
+first. You can do this before the first start or after: Jellyfin just restarts.
 
 ```bash
 mkdir -p ~/.config/containers/systemd
 cp -r ~/homeserver-config/host/quadlet-overrides.example/jellyfin.container.d ~/.config/containers/systemd/
-nano ~/.config/containers/systemd/jellyfin.container.d/10-local.conf   # set SERVER_IP; delete the GPU lines if `ls /dev/dri` shows no renderD128
+cd ~/.config/containers/systemd/jellyfin.container.d
+nano 10-local.conf          # replace SERVER_IP with your server's address
+ls /dev/dri                 # a renderD128 here means you can use a GPU file. Copy exactly ONE, or none:
+cp 20-gpu-intel-or-amd.conf.example 20-gpu.conf   # Intel or AMD   (skip this line with no GPU, or in a VM)
+# cp 20-gpu-nvidia.conf.example 20-gpu.conf       # NVIDIA: needs the extra setup in docs/HARDWARE_ACCELERATION.md first
 systemctl --user daemon-reload && systemctl --user restart jellyfin
 ```
 
 Drop-ins **add to** list settings, so never repeat a line that is already in `quadlet/jellyfin.container`: Podman
 refuses to start the container. `scripts/deploy.sh` never touches `*.d` folders, so your settings survive updates.
+**A GPU file on a machine with no `renderD128` stops Jellyfin from starting**, so copy it only when the device exists.
+Then switch hardware transcoding on **inside Jellyfin** (it is off by default) and prove it works: steps 3 to 5 of the
+[hardware guide](docs/HARDWARE_ACCELERATION.md).
 
 Then open:
 
@@ -260,6 +293,16 @@ Then open:
 - Nextcloud: `http://<server-ip>:8081`
 - Grafana: `http://<server-ip>:3000` (add a Prometheus data source at `http://host.containers.internal:9090`, **not** `localhost`: Grafana is no longer on the host network. Then import
   dashboard **1860**, "Node Exporter Full")
+
+> ✅ **You should see:** within about three minutes `podman ps` lists **11** containers, all `(healthy)`, and every line of this prints `200`
+> (use `127.0.0.1`, not `localhost`: see the [host networking](#-which-containers-share-the-hosts-network-and-why) note):
+>
+> ```bash
+> for t in 8096:/health 2283:/api/server/ping 8081:/status.php 3000:/api/health 9090:/-/ready; do
+>   echo "port ${t%%:*} -> $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:${t%%:*}${t#*:})"; done
+> ```
+>
+> If a container stays `unhealthy` or missing: `journalctl --user -u <name> -n 50`, and see [Troubleshooting](#-troubleshooting).
 
 ### 6. 📁 Network shares
 
@@ -271,6 +314,9 @@ sudo systemctl restart smbd
 ```
 
 On a Mac, Finder, Go, Connect to Server, `smb://<server-ip>`. On Windows, `\\<server-ip>`.
+
+> ✅ **You should see:** `smbclient -L //localhost -U <user>` lists `Movies`, `TV`, `Music`, `Shared` and `Home Videos`, and from another
+> computer you can open `smb://<server-ip>` and create a file in `Shared`.
 
 ### 7. 💽 Disk health
 
@@ -284,6 +330,33 @@ sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter
 The sample config runs a short disk test daily at 02:00 and a long one on Saturdays at 03:00.
 Prometheus already scrapes the exporter. Note that `smartd` only mails `root`, which goes nowhere
 unless you set up mail, so **nothing alerts you yet**.
+
+> ✅ **You should see (real hardware):** `sudo smartctl -H /dev/<disk>` says `PASSED` or `OK`, and the `smartctl` target in Prometheus is up.
+> **In a virtual machine**, `smartd` refuses to run (`ConditionVirtualization`) and the disk has no SMART data: that is expected, so skip this step.
+
+## 🎞️ Hardware acceleration: the easily missed part
+
+Hardware transcoding is the feature most likely to look finished while doing nothing: Jellyfin **silently falls back to the CPU**. It needs
+four separate things, and missing any one of them looks the same from the outside.
+
+| # | Needed | How to check |
+| :-: | --- | --- |
+| 1 | A GPU the machine can see | `lspci -nn \| grep -i -E 'vga\|3d\|display'` (an iGPU can be disabled in the BIOS) |
+| 2 | A host driver | `vainfo` lists your GPU (Intel, AMD), or `nvidia-smi` (NVIDIA) |
+| 3 | The device handed to the container | `podman exec jellyfin ls -l /dev/dri` shows `renderD128` |
+| 4 | Switched on **inside Jellyfin** (off by default) | Dashboard, Playback, Transcoding; then the transcode log says `h264_vaapi` or `h264_nvenc`, **not** `libx264` |
+
+| You have | Use | Status here |
+| --- | --- | --- |
+| **Intel integrated graphics** | VAAPI or QSV, with `intel-media-va-driver` | **Verified** on my server |
+| **AMD GPU or APU** | VAAPI, with `mesa-va-drivers` | Untested |
+| **NVIDIA GPU** | NVENC, with the driver, the NVIDIA Container Toolkit and a CDI spec | Untested |
+| **No GPU, or a virtual machine** | CPU transcoding. Copy no GPU file | Verified: Jellyfin runs |
+
+Be aware that "has a GPU" is not "can use it": the Windows PC I used to host my test VM has an NVIDIA RTX 3060 Ti, but Hyper-V cannot pass it to a Linux VM.
+
+The full guide, with driver packages, the per-vendor drop-ins, the proof steps and a checklist of what people miss, is in
+[`docs/HARDWARE_ACCELERATION.md`](docs/HARDWARE_ACCELERATION.md).
 
 ## 🔄 Keeping it running
 
@@ -442,6 +515,7 @@ and for anything that deletes data. An agent will happily run a command that wip
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
 | `scripts/` | `deploy.sh` and `drift.sh` |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |
+| `docs/HARDWARE_ACCELERATION.md` | Intel, AMD, NVIDIA and no-GPU setups for Jellyfin, and what people miss |
 | `AGENTS.md`, `CLAUDE.md` | Instructions for AI agents that help build and run the server |
 
 ## 🩺 Troubleshooting

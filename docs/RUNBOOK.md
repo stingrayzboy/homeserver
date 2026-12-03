@@ -21,7 +21,9 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 ## Rebuild from a bare Ubuntu LTS install
 
 1. **User and base packages.** Create user `<user>`, then
-   `sudo apt install podman samba smbclient smartmontools rsync ffmpeg intel-media-va-driver intel-gpu-tools`.
+   `sudo apt install podman samba smbclient smartmontools rsync ffmpeg vainfo`. Check the disk: `sudo vgs` should show `VFree` near 0; if the
+   installer left half the disk unallocated, run `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. For a GPU, add the driver for your hardware
+   (Intel: `intel-media-va-driver`; AMD: `mesa-va-drivers`; NVIDIA: see `docs/HARDWARE_ACCELERATION.md`).
 2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
 4. **Data.** Restore the backup into `~/homeserver` and `~/homelab/monitoring` (or start empty).
