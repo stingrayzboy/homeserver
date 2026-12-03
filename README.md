@@ -21,12 +21,13 @@
 Keep your **movies, photos and files on hardware you own**, and reach them from any device, at
 home or away. This repo is how I built mine from a used mini PC, written so you can build yours.
 
-> ⚠️ **Honest status (3 December 2026).** The services run on my server today, and I have now followed
-> this guide **from a clean Ubuntu Server install on a fresh VM**, which found and fixed seven bugs (listed
-> [below](#-what-a-clean-install-test-found)), and the fixed units now **run on my own server** (deployed 3 December).
-> It is **still not finished**: there is **no backup running** (the irreplaceable files are copies of originals kept on
-> another machine), Jellyfin's weekly auto-update is configured but **not enabled or tested**, and power loss on real
-> hardware is untested.
+> ⚠️ **Honest status (3 December 2026).** The services run on my server today. I followed this guide **from a clean
+> Ubuntu Server install on a fresh VM**, which found and fixed seven bugs, then had **an agent that had only this README and
+> `AGENTS.md`** do it again on another fresh VM, which found sixteen more, all fixed (both listed
+> [below](#-what-a-clean-install-test-found)). The fixed units **run on my own server**. Monitoring now covers the whole machine,
+> including the Intel GPU, in one Grafana page. It is **still not finished**: there is **no backup running** (the irreplaceable files are
+> copies of originals kept on another machine), **nothing alerts you** when a number turns red, the fixes from the second run have **not
+> been re-run from scratch**, Jellyfin's weekly auto-update is **not enabled or tested**, and power loss on real hardware is untested.
 
 ## 🎯 The objective
 
@@ -530,6 +531,15 @@ all now fixed in the repo and the docs:
 | Rollback to the previous units | 33 s. Forward again with `deploy.sh`: 32 s |
 | Backup, then restore elsewhere | 107 of 107 files matched their checksums, owners preserved, `restic check` clean, database dump restored 205 of 205 rows |
 
+### Second run: a fresh agent, only this README and `AGENTS.md`
+
+I repeated it on a new VM with an agent that had never seen the project. It passed on services, restarts, recovery, hardware paths and
+wording, and was **partial** on three things: time to first start (13 minutes on a slow link, and the machine-learning container timed out
+at 300 s), secrets handling (the drift check's masking was narrower than documented, and the rollback wording was wrong), and backups (no
+passphrase step, no in-place restore). Sixteen findings, all fixed: a 900 s start timeout, a copy-paste block for the env files, the
+`sed` steps for Samba and SMART, the restic passphrase, tested in-place restores of a file and of the Immich database, a real rollback
+procedure, a wider secret mask, and `:8096` in the Jellyfin address. **Not yet re-run from scratch with those fixes.**
+
 **What a VM cannot tell you:** hardware transcoding (a VM has no Intel GPU), real SMART data (`smartd` refuses to run
 on a virtual machine), and how a real consumer SSD behaves when power is cut. The hard-reset result is for a virtual disk.
 I also did not log in to Immich or Nextcloud, upload anything, or play a video: "the service answers" is not "the feature works".
@@ -544,7 +554,11 @@ My own review of this setup found:
   plain HTTP. Fine on a trusted home network; use `tailscale serve` for HTTPS if you reach them
   remotely.
 - **SSH still accepts passwords** by default. Use keys.
-- **Alerts:** SMART data is collected but nothing tells you when a disk is failing.
+- **Alerts:** SMART, GPU, temperature and disk data are all collected and shown in one dashboard, but nothing tells you when
+  a disk is failing or a service stops.
+- **Containers are invisible to monitoring.** There is no per-container CPU or memory, and no check that Jellyfin, Immich and Nextcloud
+  answer web requests.
+- **Dashboards live in Grafana's database**, not in files that load at start (the JSON and its generator are in the repo).
 
 ## 🤖 Build it with an AI agent
 
