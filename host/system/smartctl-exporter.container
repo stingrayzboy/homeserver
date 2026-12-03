@@ -17,6 +17,7 @@ Exec=/bin/smartctl_exporter --smartctl.path=/usr/sbin/smartctl --smartctl.device
 
 [Service]
 Restart=always
+RestartSec=5
 TimeoutStartSec=120
 
 [Install]

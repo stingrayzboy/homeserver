@@ -231,12 +231,28 @@ in. `CHANGE_ME` marks what you must set. Generate passwords with `openssl rand -
 | `grafana.env.example` | `~/homeserver/appdata/grafana/grafana.env` |
 
 Rules that matter: the database password in `immich-server.env` must equal the one in
-`immich-postgres.env` (same for Nextcloud), and set `NEXTCLOUD_TRUSTED_DOMAINS` to your server's
-address. The values I filled in (container names, `immich` and `nextcloud` as database names)
-come from my own units, but I have not started a fresh install from them. For
-`POSTGRES_INITDB_ARGS`, check Immich's current documentation.
+`immich-postgres.env` (same for Nextcloud), and `NEXTCLOUD_TRUSTED_DOMAINS` must be your server's
+address. This block does all of it: it copies the templates with mode 600, makes a random password for each
+database and for the admin logins, and keeps each pair identical (replace `<server-ip>` first). It was run on a clean VM.
 
-`chmod 600` every env file.
+```bash
+cd ~/homeserver-config/env; A=~/homeserver/appdata
+install -m 600 immich-server.env.example      $A/immich/server.env
+install -m 600 immich-postgres.env.example    $A/immich/postgres.env
+install -m 600 nextcloud-server.env.example   $A/nextcloud/server.env
+install -m 600 nextcloud-postgres.env.example $A/nextcloud/postgres.env
+install -m 600 grafana.env.example            $A/grafana/grafana.env
+PW_IMMICH=$(openssl rand -hex 24); PW_NC=$(openssl rand -hex 24)
+sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$PW_IMMICH|" $A/immich/server.env
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PW_IMMICH|" $A/immich/postgres.env
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PW_NC|" $A/nextcloud/server.env $A/nextcloud/postgres.env
+sed -i "s|^NEXTCLOUD_ADMIN_PASSWORD=.*|NEXTCLOUD_ADMIN_PASSWORD=$(openssl rand -hex 24)|; s|^NEXTCLOUD_TRUSTED_DOMAINS=.*|NEXTCLOUD_TRUSTED_DOMAINS=<server-ip>|" $A/nextcloud/server.env
+sed -i "s|^GF_SECURITY_ADMIN_PASSWORD=.*|GF_SECURITY_ADMIN_PASSWORD=$(openssl rand -hex 24)|" $A/grafana/grafana.env
+unset PW_IMMICH PW_NC
+```
+
+Your logins are now in those files (for example `grep ADMIN_PASSWORD $A/nextcloud/server.env`): note them in a password manager.
+For `POSTGRES_INITDB_ARGS`, check Immich's current documentation.
 
 > ✅ **You should see:** `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints **nothing**, and
 > `stat -c '%a' ~/homeserver/appdata/*/*.env` prints `600` for every file.
@@ -254,8 +270,9 @@ systemctl --user daemon-reload
 systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana
 ```
 
-The first start downloads about 7 GB of images, which took me about two minutes on a fast connection, and
-all services were healthy within three. Starting `immich-server` also starts its database and cache, but **not**
+The first start downloads about 7 GB of images, so the time depends on your connection: about three minutes on a fast one, about
+13 on a slow one. To watch the download instead of waiting blind, pull the images first:
+`grep -h '^Image=' ~/.config/containers/systemd/*.container | sed 's/^Image=//' | sort -u | xargs -n1 podman pull`. Starting `immich-server` also starts its database and cache, but **not**
 `immich-machine-learning` (the search and face-recognition container), so it is in the list above. After a reboot
 every unit starts by itself. Then check them:
 
@@ -272,7 +289,7 @@ first. You can do this before the first start or after: Jellyfin just restarts.
 mkdir -p ~/.config/containers/systemd
 cp -r ~/homeserver-config/host/quadlet-overrides.example/jellyfin.container.d ~/.config/containers/systemd/
 cd ~/.config/containers/systemd/jellyfin.container.d
-nano 10-local.conf          # replace SERVER_IP with your server's address
+nano 10-local.conf          # replace SERVER_IP with your server's address; keep the :8096 after it
 ls /dev/dri                 # a renderD128 here means you can use a GPU file. Copy exactly ONE, or none:
 cp 20-gpu-intel-or-amd.conf.example 20-gpu.conf   # Intel or AMD   (skip this line with no GPU, or in a VM)
 # cp 20-gpu-nvidia.conf.example 20-gpu.conf       # NVIDIA: needs the extra setup in docs/HARDWARE_ACCELERATION.md first
@@ -287,14 +304,14 @@ Then switch hardware transcoding on **inside Jellyfin** (it is off by default) a
 
 Then open:
 
-- Jellyfin: `http://<server-ip>:8096` (finish the setup wizard, add your media folders)
+- Jellyfin: `http://<server-ip>:8096` (the `:8096` matters, also in the drop-in below; finish the setup wizard, add your media folders)
 - Immich: `http://<server-ip>:2283` (create the admin, then add the Immich app on your phone and
   turn on backup)
 - Nextcloud: `http://<server-ip>:8081`
 - Grafana: `http://<server-ip>:3000` (add a Prometheus data source at `http://host.containers.internal:9090`, **not** `localhost`: Grafana is no longer on the host network. Then import
   dashboard **1860**, "Node Exporter Full")
 
-> ✅ **You should see:** within about three minutes `podman ps` lists **11** containers, all `(healthy)`, and every line of this prints `200`
+> ✅ **You should see:** within about three minutes `podman ps` lists **11** containers, all `(healthy)` (plus one more, the SMART exporter, if you do step 7: it runs as root, so it is not in this list), and every line of this prints `200`
 > (use `127.0.0.1`, not `localhost`: see the [host networking](#-which-containers-share-the-hosts-network-and-why) note):
 >
 > ```bash
@@ -306,9 +323,11 @@ Then open:
 
 ### 6. 📁 Network shares
 
-Copy `host/smb.conf.example` over `/etc/samba/smb.conf` (replace `YOUR_USER`), then:
+Copy `host/smb.conf.example` over `/etc/samba/smb.conf`, put your user name in place of `YOUR_USER`, then:
 
 ```bash
+sudo cp ~/homeserver-config/host/smb.conf.example /etc/samba/smb.conf
+sudo sed -i "s/YOUR_USER/$USER/g" /etc/samba/smb.conf
 sudo smbpasswd -a <user>        # a Samba password, separate from your login password
 sudo systemctl restart smbd
 ```
@@ -321,18 +340,21 @@ On a Mac, Finder, Go, Connect to Server, `smb://<server-ip>`. On Windows, `\\<se
 ### 7. 💽 Disk health
 
 ```bash
-sudo cp ~/homeserver-config/host/smartd.conf.example /etc/smartd.conf   # set your disk name
-sudo systemctl enable --now smartmontools
+lsblk -d -o NAME,SIZE,MODEL          # your disk's name, for example sda or nvme0n1
+DISK=sda                              # <- change to yours
+sudo cp ~/homeserver-config/host/smartd.conf.example /etc/smartd.conf
 sudo cp ~/homeserver-config/host/system/smartctl-exporter.container /etc/containers/systemd/
+sudo sed -i "s/YOUR_DISK/$DISK/g" /etc/smartd.conf /etc/containers/systemd/smartctl-exporter.container   # 3 places
+sudo systemctl enable --now smartmontools
 sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter
 ```
 
 The sample config runs a short disk test daily at 02:00 and a long one on Saturdays at 03:00.
-Prometheus already scrapes the exporter. Note that `smartd` only mails `root`, which goes nowhere
+Prometheus already scrapes the exporter. Skip this step and the `smartctl` target in Prometheus stays red: that is expected, not a fault. Note that `smartd` only mails `root`, which goes nowhere
 unless you set up mail, so **nothing alerts you yet**.
 
 > ✅ **You should see (real hardware):** `sudo smartctl -H /dev/<disk>` says `PASSED` or `OK`, and the `smartctl` target in Prometheus is up.
-> **In a virtual machine**, `smartd` refuses to run (`ConditionVirtualization`) and the disk has no SMART data: that is expected, so skip this step.
+> **In a virtual machine**, `smartd` refuses to run (`ConditionVirtualization`), and the disk has no real SMART data (`smartctl -H` may still print OK, which means nothing): skip this step.
 
 ## 🎞️ Hardware acceleration: the easily missed part
 
@@ -372,6 +394,9 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 - **Drift:** `scripts/drift.sh` tells you if the server was edited by hand and no longer matches
   this repo. `scripts/deploy.sh` pushes changes from your computer (a dry run unless you pass
   `--apply`). Both need `export HOMESERVER=<user>@<server-ip>` first.
+- **Rolling back a deploy:** `deploy.sh --apply` first saves the old units to `~/.config/containers/systemd.bak-<time>`.
+  Copying them back is **not enough on its own**: `rsync -a --delete --exclude='*.d' ~/.config/containers/systemd.bak-<time>/ ~/.config/containers/systemd/`,
+  then `systemctl --user daemon-reload`, then restart the units that changed. Details in the runbook.
 - **Rebuilding, updating and rolling back:** see [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ## 🛟 Backups: do this before you trust it
@@ -385,7 +410,8 @@ VM**, including a full restore, but I have not set it up on my own server yet:
 
 ```bash
 sudo apt install restic
-export RESTIC_REPOSITORY=/mnt/backup/restic RESTIC_PASSWORD_FILE=~/.restic-pw   # the drive, and a passphrase file (chmod 600)
+export RESTIC_REPOSITORY=/mnt/backup/restic RESTIC_PASSWORD_FILE=~/.restic-pw   # the drive, and a passphrase file
+openssl rand -base64 24 > ~/.restic-pw; chmod 600 ~/.restic-pw   # KEEP A COPY ELSEWHERE: lose it and the backup is unreadable
 restic init
 mkdir -p ~/backup-dumps          # 1. dump the databases. Never copy a running Postgres folder
 podman exec immich-database pg_dump -U immich -d immich | gzip > ~/backup-dumps/immich.sql.gz
@@ -403,6 +429,22 @@ podman unshare restic backup --exclude '**/appdata/*/postgres' ~/homeserver/data
 back all 107 test files with matching checksums and the right owners, `restic check` found no errors, and loading
 `immich.sql.gz` into a scratch Postgres container (the same Immich image) restored all 86 tables and all 205 test
 rows. Restoring the Immich dump needs that image, because it uses the vector extensions.
+
+**Restore one file in place** (tested: identical checksum, original owner):
+
+```bash
+podman unshare restic restore latest --target / --include ~/homeserver/data/<path-to-the-file>
+```
+
+**Restore the Immich database in place** (tested: 85 tables, no errors, Immich healthy in 47 seconds). Use your own database
+user and name from the env file:
+
+```bash
+systemctl --user stop immich-server.service
+podman exec immich-database psql -U <user> -d postgres -c "DROP DATABASE <db> WITH (FORCE)" -c "CREATE DATABASE <db> OWNER <user>"
+gunzip -c ~/backup-dumps/immich.sql.gz | podman exec -i immich-database psql -U <user> -d <db> -q
+systemctl --user start immich-server.service
+```
 
 Then add the two other copies: a second drive or an offsite one (Backblaze B2, or a machine on your Tailscale network),
 and run it nightly from a systemd timer that alerts you when the last success is more than a day old. I have not written

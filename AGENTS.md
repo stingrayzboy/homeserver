@@ -9,8 +9,7 @@ Config and a guide for a home server on a used mini PC: Jellyfin, Immich, Nextcl
 Prometheus and Grafana, run as **rootless Podman containers described by Quadlet files** on Ubuntu
 Server. The repo is the source of truth for the containers. The person's data is **not** in it.
 
-**Be honest about its limits.** There is no backup yet, and the steps have not been run on a clean
-machine. Don't tell the user something is tested when it isn't.
+**Be honest about its limits.** There is no scheduled backup yet. The steps have been run on clean VMs (the second time by a fresh agent following only this file and the README), not on every kind of hardware: AMD and NVIDIA paths are untested. Don't tell the user something is tested when it isn't.
 
 ## Ground rules
 
@@ -71,12 +70,14 @@ Do these in order. Don't start a phase until the previous check passes.
 | Phase | Do | Check (expect) |
 | --- | --- | --- |
 | 1. Install Ubuntu Server | Human step: USB installer, OpenSSH enabled, root volume set to the maximum size | `lsb_release -d` shows an LTS; `ssh <user>@<ip>` works; **`sudo vgs` shows `VFree` near 0** (else `lvextend`, see below) |
-| 2. Base setup | `apt` update, packages from the README, `enable-linger`, Tailscale | `loginctl show-user $USER \| grep Linger` is `yes`; `tailscale status` lists the machine |
-| 2b. Hardware acceleration (optional) | Detect the GPU, install its host driver, copy at most one GPU drop-in | `vainfo` (or `nvidia-smi`) lists the GPU; `podman exec jellyfin ls /dev/dri` shows the device; the hardware-encode test in `docs/HARDWARE_ACCELERATION.md` prints `frame=` lines. **No GPU or a VM: skip, and say so** |
+| 2. Base setup | `apt` update, packages from the README, `enable-linger`, Tailscale | `loginctl show-user $USER \| grep Linger` is `yes`; if you installed Tailscale, `tailscale status` lists the machine (skip this check if the user declined it) |
 | 3. Folders | The `mkdir` block in the README | `ls ~/homeserver` shows `data appdata media jellyfin shared` |
 | 4. Secrets | Create each env file from its example, `chmod 600` | No `CHANGE_ME` left: `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints nothing; DB passwords match between each pair |
 | 5. Validate units | Dry run (below), then copy to `~/.config/containers/systemd/` | Generator exits 0 with no warnings |
-| 6. Start | `systemctl --user daemon-reload` then `start` the services | `podman ps` shows every container; `(healthy)` after a minute or two |
+| 6. Start | `systemctl --user daemon-reload` then `start` the services | Start these six: `jellyfin immich-server immich-machine-learning nextcloud prometheus grafana` (the rest start as their dependencies). **11** containers, all `(healthy)`, within 3 to 15 minutes depending on the download; the SMART exporter is a 12th, root-level one |
+| 6b. Hardware acceleration (optional; needs the containers running) | Detect the GPU, install its host driver, copy at most one GPU drop-in | `vainfo` (or `nvidia-smi`) lists the GPU; `podman exec jellyfin ls /dev/dri` shows the device; the hardware-encode test in `docs/HARDWARE_ACCELERATION.md` prints `frame=` lines. **No GPU or a VM: skip, and say so** |
+| 6c. Jellyfin address | Copy `host/quadlet-overrides.example/jellyfin.container.d` into `~/.config/containers/systemd/`, replace `SERVER_IP` in `10-local.conf` (keep `:8096`), restart Jellyfin | Unicast discovery returns the right address: `printf 'who is JellyfinServer?' \| nc -u -w2 <ip> 7359` shows `http://<ip>:8096` |
+| 6d. Grafana data source | Add Prometheus at `http://host.containers.internal:9090` (not `localhost`) | `GET /api/datasources` lists one; the target page in Prometheus is up |
 | 7. Samba | Copy `host/smb.conf.example`, `smbpasswd -a`, restart `smbd` | `smbclient -L //localhost -U <user>` lists the shares |
 | 8. Disk health | smartd and the exporter from `host/` | `sudo smartctl -H /dev/<disk>` says PASSED; the exporter answers on `127.0.0.1:9633` |
 | 9. Backups | **Not implemented.** Propose a design and ask. | A restore of one file has actually been tried |
@@ -90,7 +91,7 @@ QUADLET_UNIT_DIRS="$D" /usr/lib/systemd/system-generators/podman-system-generato
 rm -rf "$D"
 ```
 
-Use `grep -a`: the output contains bytes grep treats as binary. Nothing is installed or restarted.
+Use `grep -a`: the output contains bytes grep treats as binary. Limits: it reads only the top-level files, so it ignores `*.d` drop-ins, and it does not flag a bad key placed in `[Install]`. Nothing is installed or restarted.
 
 ## Common tasks
 
@@ -152,8 +153,7 @@ These came from running this guide on a clean VM:
   not fall back. I once claimed a fix for this without testing it, and it did nothing.
 - **A LAN broadcast reaches every machine that answers it.** Verify discovery by sending to the intended server's address, not the broadcast
   address: my first check was answered by the test VM.
-- **Never print a diff of unit files without masking.** `drift.sh` once printed a password line. It now masks `PASSWORD`, `SECRET`, `TOKEN` and
-  `KEY` values, and it was itself briefly wrong (it said "no drift" when there was drift) until tested against a planted difference.
+- **Never print a diff of unit files without masking.** `drift.sh` once printed a password line. It now masks any name containing `PASSWORD`, `PASSWD`, `PASS`, `PW`, `SECRET`, `TOKEN`, `KEY` or `CREDENTIAL` (and `--password`-style flags). It was itself briefly wrong (it said "no drift" when there was drift) until tested against a planted difference.
 - **Test the failure path of a checking tool.** Plant a difference and confirm it is reported and the exit code is non-zero.
 - **`Restart=always` needs `RestartSec=`.** Without it a crash loop trips systemd's start limit and the unit stays dead.
 - **Quadlet drop-ins add to list settings.** Repeating `GroupAdd=keep-groups` (or `AddDevice`, `Volume`) in a drop-in and in the

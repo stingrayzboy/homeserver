@@ -22,6 +22,10 @@ nvidia-smi                                   # NVIDIA only: must list the card, 
 If `lspci` shows a GPU but `/dev/dri` has no `renderD*`, the driver isn't loaded. If `lspci` shows no GPU, you are in a virtual
 machine, or the integrated GPU is disabled in the BIOS (see the checklist below).
 
+**What a machine with no GPU looks like (all of this is expected, not a fault):** `lspci` prints nothing for a VGA or 3D device, `ls /dev/dri`
+shows only `by-path` and `card1` (no `renderD128`), `vainfo` prints X11 or libva errors, and `podman exec jellyfin ls /dev/dri` fails.
+Copy no GPU file and stop here.
+
 ## 2. Pick your path
 
 | You have | Use | Host packages | Container access | Status here |

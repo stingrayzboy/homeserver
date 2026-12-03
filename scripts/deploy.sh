@@ -14,7 +14,7 @@ DEST_T='.config/systemd/user/podman-auto-update.timer.d'
 RSYNC_Q=(--checksum --delete --exclude='*.d/' --exclude='*.d')
 
 echo "== changes (rsync dry run) =="
-changes=$(rsync -ain "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | grep -v '^\.' || true)
+changes=$(rsync -ain "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | grep -v -e '^\.' -e 'created directory' -e '^cd+++' || true)
 [ -n "$changes" ] && echo "$changes" || echo "(quadlet: no changes)"
 rsync -ain --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/" | grep -v '^\.' || echo "(timer: no changes)"
 
@@ -25,7 +25,7 @@ need=$(grep -h '^EnvironmentFile=' quadlet/*.container | sed 's/^EnvironmentFile
 missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
 [ -z "$missing" ] || { echo "Missing env files on the server (create them from env/*.example):"; echo "$missing"; exit 1; }
 
-# Keep a copy of what is there now, so a rollback is `cp -a` and a daemon-reload.
+# Keep a copy of what is there now. To roll back: rsync -a --delete --exclude="*.d" it back, then daemon-reload and restart the units (docs/RUNBOOK.md).
 backup=".config/containers/systemd.bak-$(date +%Y%m%d-%H%M%S)"
 ssh "$HOST" "cp -a $DEST_Q $backup && echo 'backup: ~/$backup'"
 
