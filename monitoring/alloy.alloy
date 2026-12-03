@@ -1,0 +1,73 @@
+// Reads the systemd journal and ships it to Loki. Container output is already in the journal because
+// Podman uses the journald log driver, so nothing else needs to be configured per service.
+
+loki.relabel "journal" {
+  forward_to = []
+
+  // "unit" is the one label to filter on. Most specific wins: container > user unit > system unit > program name.
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "(.+)"
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__systemd_user_unit"]
+    regex         = "(.+)"
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_container_name"]
+    regex         = "(.+)"
+    target_label  = "unit"
+  }
+  // Podman runs every healthcheck as a transient unit named after the container ID plus a counter. Left alone, each
+  // run would become a new label value and swamp Loki's index, so they share one name.
+  rule {
+    source_labels = ["unit"]
+    regex         = "[0-9a-f]{64}-[0-9a-f]+[.]service"
+    target_label  = "unit"
+    replacement   = "podman-healthcheck"
+  }
+  rule {
+    source_labels = ["unit"]
+    regex         = "(libpod(?:-conmon)?)-[0-9a-f]{64}[.]scope"
+    target_label  = "unit"
+    replacement   = "$1.scope"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "priority"
+  }
+  rule {
+    source_labels = ["__journal__hostname"]
+    target_label  = "host"
+  }
+}
+
+loki.source.journal "host" {
+  path          = "/var/log/journal"
+  max_age       = "2h"   // only used on the very first start: afterwards Alloy resumes from where it stopped
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal" }
+  forward_to    = [loki.process.noise.receiver]
+}
+
+// One known flood: before 3 December the node-exporter healthcheck made it log 276 identical complaints per check.
+// Skip those if they show up in the journal's history. Anything else it logs is kept.
+loki.process "noise" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.drop {
+    expression = "error encoding and sending metric family"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

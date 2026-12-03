@@ -1,0 +1,3 @@
+[Network]
+NetworkName=monitoring
+Subnet=10.89.2.0/24

@@ -10,7 +10,8 @@ Network=nextcloud.network
 EnvironmentFile=%h/homeserver/appdata/nextcloud/postgres.env
 Volume=%h/homeserver/appdata/nextcloud/postgres:/var/lib/postgresql/data:Z
 ShmSize=128m
-HealthCmd=pg_isready -q
+# Name the role and database: bare pg_isready makes Postgres look up a role called "root" and log a FATAL every check.
+HealthCmd=pg_isready -q -U $$POSTGRES_USER -d $$POSTGRES_DB
 HealthInterval=30s
 HealthTimeout=10s
 HealthRetries=3

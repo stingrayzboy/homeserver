@@ -301,7 +301,8 @@ dash = {
     "title": "Home Server – Performance", "uid": "hs-performance", "schemaVersion": 39, "version": 1, "refresh": "30s",
     "time": {"from": "now-6h", "to": "now"}, "tags": ["homeserver", "overview"], "graphTooltip": 1, "timezone": "browser",
     "description": "Task-Manager-style overview: CPU, memory, GPU, disk, network and temperatures in one page.",
-    "links": [{"type": "link", "title": "Deep dive: Node Exporter Full", "url": "/d/rYdddlPWk", "icon": "external link", "targetBlank": False, "asDropdown": False}],
+    "links": [{"type": "link", "title": "Deep dive: Node Exporter Full", "url": "/d/rYdddlPWk", "icon": "external link", "targetBlank": False, "asDropdown": False},
+              {"type": "link", "title": "Logs", "url": "/d/hs-logs", "icon": "doc", "targetBlank": False, "asDropdown": False}],
     "templating": {"list": [
         {"name": "ds", "type": "datasource", "query": "prometheus", "label": "Data source", "current": {}},
         {"name": "disk", "type": "query", "label": "Disk", "datasource": DS, "query": {"query": "label_values(node_disk_io_time_seconds_total, device)", "refId": "d"},
@@ -311,6 +312,92 @@ dash = {
     ]},
     "panels": P,
 }
-out = pathlib.Path(__file__).parent / "dashboards" / "performance.json"
-out.write_text(json.dumps(dash, indent=2) + "\n")
-print(f"wrote {out} with {len(P)} panels")
+
+OUT = pathlib.Path(__file__).parent / "dashboards"
+(OUT / "performance.json").write_text(json.dumps(dash, indent=2) + "\n")
+print(f"wrote performance.json with {len(P)} panels")
+
+# =================================================================================================
+# Logs dashboard (Loki). Everything comes from the systemd journal, which holds every container's output.
+# =================================================================================================
+LDS = {"type": "loki", "uid": "${lds}"}
+L = []
+JOURNAL = '{job="journal"}'
+LEVEL_ERR = '| detected_level=~"error|critical|fatal"'
+ERR_WORDS = '|~ "(?i)(error|fail|denied|panic|fatal|timeout|refused)"'
+
+
+def ltgt(expr, legend="", instant=False, typ=None):
+    return {"expr": expr, "legendFormat": legend, "queryType": "instant" if instant else "range", "datasource": LDS,
+            "instant": instant, "range": not instant}
+
+
+def retarget(p):
+    p["datasource"] = LDS
+    for t in p.get("targets", []):
+        t["datasource"] = LDS
+    return p
+
+
+def logs_panel(title, x, y, w, h, expr, desc="", wrap=False):
+    p = base("logs", title, x, y, w, h, [ltgt(expr)], "short", desc, None,
+             {"showTime": True, "showLabels": False, "showCommonLabels": False, "wrapLogMessage": wrap, "prettifyLogMessage": False,
+              "enableLogDetails": True, "dedupStrategy": "none", "sortOrder": "Descending"})
+    return retarget(p)
+
+
+y = 0
+L += [retarget(p) for p in [
+    stat("Log lines per minute", 0, y, 4, 5, [ltgt(f"sum(count_over_time({JOURNAL}[1m]))")], "short", "Everything the machine writes to its journal.", "blue", decimals=0),
+    stat("Errors in this period", 4, y, 4, 5, [ltgt(f"sum(count_over_time({JOURNAL} {LEVEL_ERR} [$__range]))", "", True)], "short",
+         "Lines Loki classed as error, critical or fatal. A container writing to stderr is not an error by itself.", None,
+         thr((None, "green"), (1, "yellow"), (100, "red")), spark=False, decimals=0),
+    stat("Warnings in this period", 8, y, 4, 5, [ltgt(f'sum(count_over_time({JOURNAL} | detected_level=~"warn|warning" [$__range]))', "", True)], "short",
+         "Worth a glance, not an alarm.", None, thr((None, "green"), (1, "yellow"), (500, "orange")), spark=False, decimals=0),
+    stat("Failed SSH logins", 12, y, 4, 5, [ltgt('sum(count_over_time({unit="ssh.service"} |~ "Failed password|Invalid user|authentication failure" [$__range]))', "", True)],
+         "short", "Password guesses against the server. The server is not exposed to the internet, so this should be 0.", None,
+         thr((None, "green"), (1, "yellow"), (20, "red")), spark=False, decimals=0),
+    stat("Kernel trouble", 16, y, 4, 5, [ltgt('sum(count_over_time({unit="kernel"} |~ "(?i)out of memory|oom-kill|i/o error|ext4-fs error|thermal|machine check|segfault" [$__range]))', "", True)],
+         "short", "Out-of-memory kills, disk I/O errors, thermal events, crashes.", None, thr((None, "green"), (1, "red")), spark=False, decimals=0),
+    stat("Service failures", 20, y, 4, 5, [ltgt('sum(count_over_time({unit=~"init.scope|user@[0-9]+.service"} |~ "Failed to start|start-limit-hit|Scheduled restart job|Failed with result .(timeout|signal|core-dump|oom-kill|watchdog|resources)." [$__range]))', "", True)],
+         "short", "Restart loops, start failures, timeouts and kills. A normal restart does not count: a stopping container always exits with a non-zero code.", None, thr((None, "green"), (1, "red")), spark=False, decimals=0),
+]]
+y = 5
+L.append(row("📈 Volume", y))
+L += [retarget(p) for p in [
+    ts("Log lines by source", 0, y + 1, 12, 8, [ltgt(f"topk(8, sum by (unit) (count_over_time({JOURNAL}[$__auto])))", "{{unit}}")], "short",
+       "The eight chattiest sources. A sudden jump from one is usually the first sign of a problem.", stack=True, fill=40),
+    ts("Errors by source", 12, y + 1, 12, 8, [ltgt(f"sum by (unit) (count_over_time({JOURNAL} {LEVEL_ERR} [$__auto]))", "{{unit}}")], "short",
+       "Only lines classed as error or worse.", stack=True, fill=40),
+]]
+y = 15
+L.append(row("🔎 Search the logs", y))
+L += [logs_panel("Live logs (use the filters at the top)", 0, y + 1, 24, 14, f'{{job="journal", unit=~"$unit"}} |~ "(?i)$search"',
+                 "Pick sources with the Source box and type words in Search. Click a line to see all its labels.")]
+y = 30
+L.append(row("🧯 Problems", y))
+L += [logs_panel("Errors and failures, all sources", 0, y + 1, 12, 11, f"{JOURNAL} {LEVEL_ERR}", "Everything classed error or worse."),
+      logs_panel("Service starts, stops and failures", 12, y + 1, 12, 11, '{unit=~"init.scope|user@[0-9]+.service"} |~ "Started|Stopped|Failed|Main process exited|Reached target" !~ "[.]scope"',
+                 "From systemd itself (the system and the user manager), without the one-line sessions and Podman scopes every ssh login creates.")]
+y = 43
+L.append(row("🛡️ Security and hardware", y))
+L += [logs_panel("SSH sign-ins", 0, y + 1, 12, 9, '{unit="ssh.service"} |~ "Accepted|Failed|Invalid user|Connection closed by authenticating"', "Who logged in, and who tried to."),
+      logs_panel("Kernel: disk, memory, heat", 12, y + 1, 12, 9, '{unit="kernel"} |~ "(?i)error|fail|thermal|throttl|oom|i/o|usb|link is"', "Hardware-level events."),
+      logs_panel("Updates", 0, y + 10, 12, 8, '{job="journal"} |~ "(?i)unattended-upgrade|apt-daily|Daily apt"', "Automatic security updates."),
+      logs_panel("Drive health (smartd and exporter)", 12, y + 10, 12, 8, '{unit=~"smartd.*|smartmontools.*|smartctl-exporter"}', "The SSD's own self-tests and the exporter reading it.")]
+
+logs = {
+    "title": "Home Server – Logs", "uid": "hs-logs", "schemaVersion": 39, "version": 1, "refresh": "30s",
+    "time": {"from": "now-3h", "to": "now"}, "tags": ["homeserver", "logs"], "graphTooltip": 1, "timezone": "browser",
+    "description": "Everything the home server writes to its journal, in Loki: search, errors, security and hardware events.",
+    "links": [{"type": "link", "title": "Performance", "url": "/d/hs-performance", "icon": "dashboard", "targetBlank": False, "asDropdown": False}],
+    "templating": {"list": [
+        {"name": "lds", "type": "datasource", "query": "loki", "label": "Logs source", "current": {}},
+        {"name": "unit", "type": "query", "label": "Source", "datasource": LDS, "query": {"label": "unit", "stream": '{job="journal"}', "type": 1, "refId": "u"},
+         "refresh": 2, "sort": 1, "multi": True, "includeAll": True, "allValue": ".+", "current": {"text": "All", "value": "$__all"}},
+        {"name": "search", "type": "textbox", "label": "Search", "query": "", "current": {"text": "", "value": ""}},
+    ]},
+    "panels": L,
+}
+(OUT / "logs.json").write_text(json.dumps(logs, indent=2) + "\n")
+print(f"wrote logs.json with {len(L)} panels")

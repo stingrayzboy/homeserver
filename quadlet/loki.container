@@ -1,0 +1,29 @@
+[Unit]
+Description=Loki log store
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/grafana/loki:3.7.11
+ContainerName=loki
+
+Network=monitoring.network
+# Reachable only from the monitoring network (Grafana, Alloy) and, for Prometheus's own scrape, from this machine's loopback.
+PublishPort=127.0.0.1:3100:3100
+
+Volume=%h/homelab/monitoring/loki-config.yml:/etc/loki/config.yml:ro,Z
+Volume=%h/homelab/monitoring/loki:/loki:Z
+
+Exec=-config.file=/etc/loki/config.yml
+# A runaway query must not take the other services down with it.
+PodmanArgs=--memory=1g --memory-swap=1g
+NoNewPrivileges=true
+# No HealthCmd: this image has no shell or wget. Prometheus scrapes it instead (job "loki"), shown on the Performance dashboard.
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

@@ -53,8 +53,8 @@ transcoding or a full phone backup).
 | 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ✅ tested on a clean VM and applied to my own server |
 | 🛟 | **Survive a dead disk** | n/a | ❌ no backup yet |
 
-**At a glance:** 11 containers · 6 services · 1 SSD (19% used, 78 of 437 GB) · 4.7 GB of photos and
-files · security updates install themselves.
+**At a glance:** 13 containers · 6 services · 1 SSD (48% free of 437 GB) · metrics, a logs search and a Task-Manager-style
+dashboard · security updates install themselves.
 
 ## 🧩 How it fits together
 
@@ -206,13 +206,14 @@ git clone https://github.com/<your-account>/homeserver.git ~/homeserver-config
 mkdir -p ~/homeserver/{data/photos,data/nextcloud,media/{movies,tv,music,homevideos},shared} \
          ~/homeserver/appdata/{immich/postgres,immich/model-cache,nextcloud/postgres,nextcloud/html,grafana} \
          ~/homeserver/jellyfin/{config,cache} \
-         ~/homelab/monitoring/{grafana,prometheus/data,textfile}
+         ~/homelab/monitoring/{grafana,prometheus/data,textfile,loki,alloy-data}
 
 # Prometheus and Grafana run as their own users inside their containers (65534 and 472). A folder you
 # just created belongs to "container root", so they can't write to it: Prometheus crashes at start
 # ("Unable to create mmap-ed active query log"). Give each folder to the user its container uses:
 podman unshare chown -R 65534:65534 ~/homelab/monitoring/prometheus/data
 podman unshare chown -R 472:0 ~/homelab/monitoring/grafana
+podman unshare chown -R 10001:10001 ~/homelab/monitoring/loki      # Loki runs as user 10001
 ```
 
 > ✅ **You should see:** `ls ~/homeserver` prints `appdata data jellyfin media shared`, and
@@ -267,8 +268,9 @@ service that restarts on failure and starts at boot.
 mkdir -p ~/.config/containers/systemd
 cp ~/homeserver-config/quadlet/* ~/.config/containers/systemd/
 cp ~/homeserver-config/monitoring/prometheus.yml ~/homelab/monitoring/prometheus/
+cp ~/homeserver-config/monitoring/{loki-config.yml,alloy.alloy} ~/homelab/monitoring/
 systemctl --user daemon-reload
-systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana
+systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
 ```
 
 The first start downloads about 7 GB of images, so the time depends on your connection: about three minutes on a fast one, about
@@ -324,10 +326,11 @@ Then open:
 - Immich: `http://<server-ip>:2283` (create the admin, then add the Immich app on your phone and
   turn on backup)
 - Nextcloud: `http://<server-ip>:8081`
-- Grafana: `http://<server-ip>:3000` (add a Prometheus data source at `http://host.containers.internal:9090`, **not** `localhost`: Grafana is no longer on the host network. Then import
-  dashboard **1860**, "Node Exporter Full")
+- Grafana: `http://<server-ip>:3000`. Add two data sources: Prometheus at `http://host.containers.internal:9090` (**not** `localhost`: Grafana is not on the host network) and
+  Loki at `http://loki:3100` (Loki and Grafana share the `monitoring` network). Then import dashboard **1860**, "Node Exporter Full", and from `monitoring/grafana/dashboards/`
+  `performance.json` and `logs.json` (see the monitoring notes below).
 
-> ✅ **You should see:** within about three minutes `podman ps` lists **11** containers, all `(healthy)` (plus one more, the SMART exporter, if you do step 7: it runs as root, so it is not in this list), and every line of this prints `200`
+> ✅ **You should see:** within about three minutes `podman ps` lists **13** containers: 11 `(healthy)`, plus `loki` and `alloy`, which are image-minimal and have no healthcheck (Prometheus watches them instead; Loki says "not ready" for about 90 seconds on a fresh start). A SMART exporter joins them if you do step 7: it runs as root, so it is not in this list, and every line of this prints `200`
 > (use `127.0.0.1`, not `localhost`: see the [host networking](#-which-containers-share-the-hosts-network-and-why) note):
 >
 > ```bash
@@ -402,7 +405,7 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 > (deployed 3 December). **The weekly Jellyfin auto-update and its rollback have not been run anywhere**: the label is
 > in the unit, but the timer is not enabled.
 
-- **Health:** every unit has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`.
+- **Health:** every unit except `loki` and `alloy` has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`. Those two have no shell in their images, so Prometheus scrapes them instead (`up{job="loki"}`), and the Performance dashboard's Sources panel shows them.
 - **Security updates** install themselves (`unattended-upgrades`).
 - **Image updates are deliberate.** Immich and Nextcloud are pinned to exact versions because they
   change their databases when they upgrade: read the release notes, back up, then change the tag.
@@ -581,7 +584,7 @@ and for anything that deletes data. An agent will happily run a command that wip
 | --- | --- |
 | `quadlet/` | One `.container` per service, plus the `immich` and `nextcloud` networks |
 | `systemd-user/` | Weekly auto-update timer for Jellyfin, and the 15-second GPU-metrics timer |
-| `monitoring/` | Prometheus scrape config, the Intel GPU metrics script, and `grafana/` (the Performance dashboard JSON, its generator, and a retired SSD dashboard kept as a backup) |
+| `monitoring/` | Prometheus scrape config, Loki and Alloy config (logs), the Intel GPU metrics script, and `grafana/` (the Performance and Logs dashboard JSON, their generator, and a retired SSD dashboard kept as a backup) |
 | `host/` | Samba, smartd, the SMART exporter, an `fstab` example and Jellyfin drop-ins, all as examples to adapt (placeholders, never your real identifiers) |
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
 | `scripts/` | `deploy.sh` and `drift.sh` |

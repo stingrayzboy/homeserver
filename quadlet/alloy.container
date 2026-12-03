@@ -1,0 +1,32 @@
+[Unit]
+Description=Alloy log collector (reads the systemd journal, ships it to Loki)
+Wants=network-online.target loki.service
+After=network-online.target loki.service
+
+[Container]
+Image=docker.io/grafana/alloy:v1.22.0
+ContainerName=alloy
+
+Network=monitoring.network
+PublishPort=127.0.0.1:12345:12345
+
+Volume=%h/homelab/monitoring/alloy.alloy:/etc/alloy/config.alloy:ro,Z
+Volume=%h/homelab/monitoring/alloy-data:/var/lib/alloy/data:Z
+# The journal holds every container's output, plus ssh, the kernel, smartd and updates.
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+# Keep the host's groups (adm can read the journal), as Jellyfin does for the GPU.
+GroupAdd=keep-groups
+
+Exec=run /etc/alloy/config.alloy --storage.path=/var/lib/alloy/data --server.http.listen-addr=0.0.0.0:12345 --disable-reporting
+PodmanArgs=--memory=384m --memory-swap=384m
+NoNewPrivileges=true
+# No HealthCmd: no shell tools in this image. Prometheus scrapes it (job "alloy").
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

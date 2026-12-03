@@ -15,12 +15,15 @@ Volume=/:/host:ro,rslave
 # GPU metrics (and anything else dropped here as *.prom) are picked up from this folder.
 Volume=%h/homelab/monitoring/textfile:/textfile:ro,Z
 
-Exec=--path.rootfs=/host --collector.textfile.directory=/textfile
+# The container's own mounts (/run, /tmp, /etc/hosts...) share names with the host's, which made node-exporter log
+# "collected metric ... was collected before" on every scrape. Leave them out; the real disks (/, /boot) are unaffected.
+Exec=--path.rootfs=/host --collector.textfile.directory=/textfile --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|tmp|etc/(hostname|hosts|resolv[.]conf)|var/lib/containers/storage/.+)($$|/)
 
 NoNewPrivileges=true
 ReadOnly=true
 
-HealthCmd=wget -q --spider http://localhost:9100/metrics
+# Read the whole response: hanging up early makes node-exporter log a complaint per metric family (276 lines per check).
+HealthCmd=wget -q -O /dev/null http://localhost:9100/metrics
 HealthInterval=30s
 HealthTimeout=10s
 HealthRetries=3
