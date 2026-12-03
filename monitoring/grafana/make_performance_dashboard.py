@@ -28,7 +28,17 @@ def tgt(expr, legend="", instant=False):
     return {"expr": expr, "legendFormat": legend, "instant": instant, "range": not instant, "datasource": DS}
 
 
+def stable(expr):
+    """The `instance` label of a scrape target can change (it did when prometheus.yml was replaced), which splits a metric's
+    history in two and makes some queries fail with "many-to-one matching". Dropping `instance` makes the old and new series
+    one. Totals over a range (increase, delta) are summed, everything else takes the max (the two overlap for ~5 minutes)."""
+    agg = "sum" if expr.lstrip().startswith(("increase(", "delta(")) else "max"
+    return f"{agg} without (instance) ({expr})"
+
+
 def base(typ, title, x, y, w, h, targets, unit="short", desc="", defaults=None, options=None, overrides=None):
+    if typ != "text" and targets and targets[0].get("datasource") == DS:
+        targets = [dict(t, expr=stable(t["expr"])) for t in targets]
     d = {"unit": unit}
     d.update(defaults or {})
     return {
@@ -136,7 +146,7 @@ P += [
 y = 5
 P += [
     stat("Uptime", 0, y, 4, 4, [tgt("node_time_seconds - node_boot_time_seconds")], "s", "Time since the last boot.", "text", spark=False, decimals=1),
-    stat("Load per core", 4, y, 4, 4, [tgt('node_load1 / on() count(count by (cpu) (node_cpu_seconds_total))')], "short",
+    stat("Load per core", 4, y, 4, 4, [tgt('node_load1 / scalar(count(count by (cpu) (node_cpu_seconds_total)))')], "short",
          "Run queue per core. Under 1 is comfortable, over 1 means work is waiting.", None, thr((None, "green"), (0.7, "yellow"), (1, "red")), decimals=2),
     stat("Disk space free", 8, y, 4, 4, [tgt(f"100 * {ROOT_AVAIL} / {ROOT_SIZE}")], "percent", "Free space on the system disk.", None,
          thr((None, "red"), (15, "yellow"), (30, "green")), spark=False, decimals=0),
@@ -157,8 +167,8 @@ P += [
     ts("CPU use by kind of work", 0, y + 1, 12, 9, [
         tgt(f'100 * avg by (mode) (rate(node_cpu_seconds_total{{mode=~"user|system|iowait|nice|irq|softirq|steal"}}[{R}]))', "{{mode}}")],
        "percent", "user = programs, system = the kernel, iowait = waiting on the disk.", stack=True, mx=100),
-    bars("Each core", 12, y + 1, 6, 9, [tgt(f'100 * (1 - avg by (cpu) (rate(node_cpu_seconds_total{{mode="idle"}}[{R}])))', "core {{cpu}}", True)],
-         desc="An uneven bar means one busy thread, not a busy machine."),
+    bars("Each core", 12, y + 1, 6, 9, [tgt(f'100 * (1 - avg by (cpu) (rate(node_cpu_seconds_total{{mode="idle"}}[{R}])))', "core {{cpu}}")],
+         desc="An uneven bar means one busy thread, not a busy machine. Same reading as the CPU tile, split by core."),
     stat("Load average", 18, y + 1, 6, 3, [tgt("node_load1", "1 min"), tgt("node_load5", "5 min"), tgt("node_load15", "15 min")], "short",
          "Run queue length. This CPU has 6 logical cores.", "blue", text="value_and_name", spark=False, decimals=2),
     stat("Clock speed", 18, y + 4, 6, 3, [tgt("avg(node_cpu_scaling_frequency_hertz)")], "hertz", "Average core clock right now.", "blue", spark=False, decimals=2),
@@ -170,7 +180,7 @@ P += [
 y = 20
 P.append(row("🧮 Memory", y))
 P += [
-    ts("Memory", 0, y + 1, 12, 8, [
+    ts("Memory breakdown", 0, y + 1, 12, 8, [
         tgt("node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes", "in use"),
         tgt("node_memory_MemAvailable_bytes - node_memory_MemFree_bytes", "cache (reclaimable)"),
         tgt("node_memory_MemFree_bytes", "free")],
@@ -191,14 +201,13 @@ P += [
 y = 30
 P.append(row("🎞️ GPU (Intel UHD 630)", y))
 P += [
-    ts("Who is doing the work?", 0, y + 1, 12, 8, [tgt(GPU, "GPU busy"), tgt(CPU, "CPU busy")], "percent",
+    ts("Who is doing the work?", 0, y + 1, 16, 8, [tgt(GPU, "GPU busy"), tgt(CPU, "CPU busy")], "percent",
        "During a transcode with hardware acceleration on, GPU busy rises and CPU stays low. If a stream plays and only the CPU climbs, hardware transcoding is off.",
        mx=100, overrides=[
            {"matcher": {"id": "byName", "options": "GPU busy"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]},
            {"matcher": {"id": "byName", "options": "CPU busy"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "blue"}}]}]),
-    ts("GPU clock", 12, y + 1, 6, 8, [tgt('homeserver_gpu_frequency_mhz{kind="actual"}', "actual"), tgt('homeserver_gpu_frequency_mhz{kind="max"}', "max")],
+    ts("GPU clock", 16, y + 1, 8, 8, [tgt('homeserver_gpu_frequency_mhz{kind="actual"}', "actual"), tgt('homeserver_gpu_frequency_mhz{kind="max"}', "max")],
        "none", "MHz. Actual reads 0 while the GPU sleeps.", "green"),
-    gauge("GPU busy now", 18, y + 1, 6, 8, [tgt(GPU, "", True)], "percent", "Over the last minute."),
 ]
 
 # ---- 6. disk -----------------------------------------------------------------------------------
@@ -259,12 +268,11 @@ P += [
 y = 66
 P.append(row("🌡️ Temperatures", y))
 P += [
-    ts("CPU cores", 0, y + 1, 12, 8, [tgt('node_hwmon_temp_celsius{chip="platform_coretemp_0"}', "{{sensor}}")], "celsius",
+    ts("CPU cores", 0, y + 1, 14, 8, [tgt('node_hwmon_temp_celsius{chip="platform_coretemp_0"}', "{{sensor}}")], "celsius",
        "Each line is one core sensor. The chip throttles at 100 °C.", mn=20, mx=105, fill=0),
-    ts("Case, board and SSD", 12, y + 1, 6, 8, [
+    ts("Case, board and SSD", 14, y + 1, 10, 8, [
         tgt('node_hwmon_temp_celsius{chip=~"thermal_thermal_zone0|pci0000:00_0000:00:1d.0_0000:03:00.0|platform_pch_cannonlake"}', "{{chip}}"),
         tgt('smartctl_device_temperature{temperature_type="current"}', "SSD")], "celsius", "Cooler parts, for comparison.", mn=20, fill=0),
-    gauge("Hottest core", 18, y + 1, 6, 8, [tgt(HOT, "", True)], "celsius", "Right now.", temp_steps, mx=100),
 ]
 
 P += [
@@ -276,7 +284,7 @@ P += [
         tgt('increase(homeserver_cpu_throttle_seconds_total{scope="package"}[$__range])', "time")], "s",
          "Total seconds the CPU spent throttled over the range above.", None, thr((None, "green"), (1, "yellow"), (60, "red")), spark=False, decimals=1),
     stat("Throttle events in this period", 18, y + 9, 6, 6, [
-        tgt('increase(homeserver_cpu_throttle_events_total{scope="package"}[$__range])', "events")], "short",
+        tgt('increase(homeserver_cpu_throttle_events_total{scope="package"}[$__range])', "events")], "none",
          "How many separate times it happened. Many short events are normal for a small, hot case.", None, thr((None, "green"), (100, "yellow"), (5000, "red")), spark=False, decimals=0),
 ]
 

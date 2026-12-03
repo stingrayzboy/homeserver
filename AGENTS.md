@@ -156,6 +156,8 @@ These came from running this guide on a clean VM:
 - **A LAN broadcast reaches every machine that answers it.** Verify discovery by sending to the intended server's address, not the broadcast
   address: my first check was answered by the test VM.
 - **Never print a diff of unit files without masking.** `drift.sh` once printed a password line. It now masks any name containing `PASSWORD`, `PASSWD`, `PASS`, `PW`, `SECRET`, `TOKEN`, `KEY` or `CREDENTIAL` (and `--password`-style flags). It was itself briefly wrong (it said "no drift" when there was drift) until tested against a planted difference.
+- **Changing a scrape target's address renames its `instance` label and splits every metric's history in two** (it happened when `prometheus.yml` was replaced on 3 December). For about 5 minutes after the restart both series answer, which broke a query with "many-to-one matching" and made stat panels show two numbers. The dashboards now drop `instance` in every query. **Test dashboard queries as range queries over the whole window, not only as instant queries**: an instant query can pass while the same query fails over 6 hours.
+- **Do not show the same measurement in two widgets.** A tile and a gauge read the data at slightly different moments, so they disagree under load and look like two metrics.
 - **Test the failure path of a checking tool.** Plant a difference and confirm it is reported and the exit code is non-zero.
 - **`Restart=always` needs `RestartSec=`.** Without it a crash loop trips systemd's start limit and the unit stays dead.
 - **Quadlet drop-ins add to list settings.** Repeating `GroupAdd=keep-groups` (or `AddDevice`, `Volume`) in a drop-in and in the
