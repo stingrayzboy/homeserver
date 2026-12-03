@@ -21,9 +21,11 @@
 Keep your **movies, photos and files on hardware you own**, and reach them from any device, at
 home or away. This repo is how I built mine from a used mini PC, written so you can build yours.
 
-> ⚠️ **Honest status.** Everything below runs on my server today, but it is **not finished**:
-> there is **no backup yet**, and I have **not rebuilt it from this repo on a clean machine**. Treat
-> the steps as a guide checked against my running setup, not a tested installer.
+> ⚠️ **Honest status (3 December 2026).** The services run on my server today, and I have now followed
+> this guide **from a clean Ubuntu Server install on a fresh VM**, which found and fixed seven bugs (listed
+> [below](#-what-a-clean-install-test-found)). It is **still not finished**: there is **no backup running
+> yet** on my own server, and some things (GPU transcoding, real disk SMART data, power loss on real
+> hardware) can't be tested in a VM.
 
 ## 🎯 The objective
 
@@ -46,7 +48,7 @@ transcoding or a full phone backup).
 | 📁 | **Open shared folders** from a Mac or PC | 📂 Samba: Movies, TV, Music, Home Videos, Shared (one user) | ✅ Running |
 | 🌍 | **Reach it from anywhere**, with no open router ports | <img src="https://cdn.simpleicons.org/tailscale" width="22" height="22" alt="tailscale"> Tailscale | ✅ Connected |
 | 📊 | **See the server's health**: CPU, memory, disk, temperature, SMART | <img src="https://cdn.simpleicons.org/prometheus" width="22" height="22" alt="prometheus"> Prometheus + <img src="https://cdn.simpleicons.org/grafana" width="22" height="22" alt="grafana"> Grafana, `smartd` | ✅ Collecting &nbsp;·&nbsp; ❌ nothing alerts me yet |
-| 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ⚠️ written, not tested on a clean machine |
+| 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ✅ tested on a clean VM &nbsp;·&nbsp; ⚠️ not yet applied to my own server |
 | 🛟 | **Survive a dead disk** | n/a | ❌ no backup yet |
 
 **At a glance:** 11 containers · 6 services · 1 SSD (19% used, 78 of 437 GB) · 4.7 GB of photos and
@@ -96,7 +98,7 @@ and when you should pick Compose instead are on the
 
 ## 🗺️ Contents
 
-[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Clean-install test](#-what-a-clean-install-test-found) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
 
 ---
 
@@ -149,8 +151,10 @@ Replace `<user>` with your username and `<server-ip>` with the server's address 
    this is usually **F9**; the BIOS setup is usually **F10**) and boot from the stick.
 3. In the installer: choose the minimal Ubuntu Server install, tick **Install OpenSSH server**, and
    set the hostname (mine is `homeserver`) and your user.
-4. Storage: the default (LVM) works. **Tip:** the default gives the whole disk to the root volume, which leaves no room for LVM
-   snapshots later. If you want snapshots, make the root volume smaller than the disk.
+4. Storage: the default (LVM) works, **but check how much of the disk it used.** On my HP it used the whole
+   disk. On a fresh 60 GB VM it gave the root volume only about half (30 GB). After installing, run
+   `sudo vgs` and, if it shows free space, grow the volume while everything is running:
+   `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. (I tested this: 30 GB to 60 GB with no downtime.)
 5. Reboot, remove the stick, and log in from your other computer: `ssh <user>@<server-ip>`.
 
 In your router, give the server a **DHCP reservation** so its address never changes.
@@ -161,9 +165,10 @@ In your router, give the server a **DHCP reservation** so its address never chan
 sudo apt update && sudo apt full-upgrade -y
 sudo apt install -y unattended-upgrades podman samba smbclient smartmontools rsync ffmpeg \
   intel-media-va-driver intel-gpu-tools
-sudo dpkg-reconfigure -plow unattended-upgrades     # security updates install themselves
 sudo loginctl enable-linger <user>                  # user services start at boot
 ```
+
+Security updates (`unattended-upgrades`) are already switched on by a default Ubuntu Server install.
 
 Put your SSH key on the server so you never type a password (run this on your own computer):
 `ssh-copy-id <user>@<server-ip>`. Then, if you like, turn off password logins by adding
@@ -181,6 +186,12 @@ mkdir -p ~/homeserver/{data/photos,data/nextcloud,media/{movies,tv,music,homevid
          ~/homeserver/appdata/{immich/postgres,immich/model-cache,nextcloud/postgres,nextcloud/html,grafana} \
          ~/homeserver/jellyfin/{config,cache} \
          ~/homelab/monitoring/{grafana,prometheus/data}
+
+# Prometheus and Grafana run as their own users inside their containers (65534 and 472). A folder you
+# just created belongs to "container root", so they can't write to it: Prometheus crashes at start
+# ("Unable to create mmap-ed active query log"). Give each folder to the user its container uses:
+podman unshare chown -R 65534:65534 ~/homelab/monitoring/prometheus/data
+podman unshare chown -R 472:0 ~/homelab/monitoring/grafana
 ```
 
 ### 4. 🔐 Create your secrets
@@ -214,19 +225,31 @@ mkdir -p ~/.config/containers/systemd
 cp ~/homeserver-config/quadlet/* ~/.config/containers/systemd/
 cp ~/homeserver-config/monitoring/prometheus.yml ~/homelab/monitoring/prometheus/
 systemctl --user daemon-reload
-systemctl --user start jellyfin immich-server nextcloud prometheus grafana
+systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana
 ```
 
-The first start downloads the images, which takes a few minutes. Starting `immich-server` also
-starts its database and cache. Then check them:
+The first start downloads about 7 GB of images, which took me about two minutes on a fast connection, and
+all services were healthy within three. Starting `immich-server` also starts its database and cache, but **not**
+`immich-machine-learning` (the search and face-recognition container), so it is in the list above. After a reboot
+every unit starts by itself. Then check them:
 
 ```bash
 podman ps                      # every container should say (healthy) after a minute or two
 journalctl --user -u immich-server -n 50      # logs for one service
 ```
 
-Edit before you start: in `quadlet/jellyfin.container`, change `JELLYFIN_PublishedServerUrl` to
-your server's address, and the `AddDevice=/dev/dri/renderD128` line if you have no Intel GPU.
+**Machine-specific settings go in a drop-in, not in the unit.** Jellyfin needs your server's address, and an
+Intel GPU if you have one. Copy the example and edit it:
+
+```bash
+mkdir -p ~/.config/containers/systemd
+cp -r ~/homeserver-config/host/quadlet-overrides.example/jellyfin.container.d ~/.config/containers/systemd/
+nano ~/.config/containers/systemd/jellyfin.container.d/10-local.conf   # set SERVER_IP; delete the GPU lines if `ls /dev/dri` shows no renderD128
+systemctl --user daemon-reload && systemctl --user restart jellyfin
+```
+
+Drop-ins **add to** list settings, so never repeat a line that is already in `quadlet/jellyfin.container`: Podman
+refuses to start the container. `scripts/deploy.sh` never touches `*.d` folders, so your settings survive updates.
 
 Then open:
 
@@ -263,9 +286,9 @@ unless you set up mail, so **nothing alerts you yet**.
 
 ## 🔄 Keeping it running
 
-> 📌 The healthchecks, exact version pins and weekly Jellyfin update described here are in this repo, and
-> the generated units pass Podman's Quadlet validation. **I have not applied them to my own running server
-> yet**, so today it still runs the older units.
+> 📌 The healthchecks, exact version pins, `RestartSec` and the weekly Jellyfin update described here are in this
+> repo and **have run on a clean VM**, but **I have not applied them to my own running server yet**, so today it
+> still runs the older units.
 
 - **Health:** every unit has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`.
 - **Security updates** install themselves (`unattended-upgrades`).
@@ -279,19 +302,70 @@ unless you set up mail, so **nothing alerts you yet**.
 
 ## 🛟 Backups: do this before you trust it
 
-**This repo does not back anything up yet.** On my server the photos, Nextcloud files and
-databases all live on the same disk as the system, and Immich's nightly database dump sits
-on that disk too. If the SSD dies, they are gone.
+**This repo does not run a backup for you, and on my own server none is running yet.** The photos, Nextcloud
+files and databases all live on the same disk as the system, and Immich's nightly database dump sits on that disk
+too. If the SSD dies, they are gone.
 
-Follow **3-2-1**: three copies, on two kinds of media, one of them offsite. A practical version:
+Follow **3-2-1**: three copies, on two kinds of media, one of them offsite. The procedure below **worked on a clean
+VM**, including a full restore, but I have not set it up on my own server yet:
 
-1. A nightly [restic](https://restic.net) (or borg) backup of `~/homeserver/data` and
-   `~/homeserver/appdata` to an external USB drive.
-2. A second copy offsite: Backblaze B2, or another machine on your Tailscale network.
-3. **Restore something once.** A backup you have never restored is a guess.
+```bash
+sudo apt install restic
+export RESTIC_REPOSITORY=/mnt/backup/restic RESTIC_PASSWORD_FILE=~/.restic-pw   # the drive, and a passphrase file (chmod 600)
+restic init
+mkdir -p ~/backup-dumps          # 1. dump the databases. Never copy a running Postgres folder
+podman exec immich-database pg_dump -U immich -d immich | gzip > ~/backup-dumps/immich.sql.gz
+podman exec nextcloud-database pg_dump -U nextcloud -d nextcloud | gzip > ~/backup-dumps/nextcloud.sql.gz
+# 2. back up, INSIDE the container user namespace (see the warning below)
+podman unshare restic backup --exclude '**/appdata/*/postgres' ~/homeserver/data ~/homeserver/appdata ~/backup-dumps
+```
 
-For the databases, rely on Immich's own dumps (in `data/photos/backups`) and add a `pg_dump` of
-the Nextcloud database before you copy files. I have not written or tested this yet.
+> ⚠️ **Run restic with `podman unshare`.** Files that Nextcloud and the databases own show up on the host under
+> IDs your own user can't read. Run as a normal user, restic prints one warning and **silently leaves them out**:
+> I watched it skip the whole Nextcloud data folder. The same trap hid it from my own size check: `du` reported
+> my Nextcloud data as 4 KB when it is actually 67 MB.
+
+**Restore something, and prove it.** On the VM, `podman unshare restic restore latest --target /tmp/restore` brought
+back all 107 test files with matching checksums and the right owners, `restic check` found no errors, and loading
+`immich.sql.gz` into a scratch Postgres container (the same Immich image) restored all 86 tables and all 205 test
+rows. Restoring the Immich dump needs that image, because it uses the vector extensions.
+
+Then add the two other copies: a second drive or an offsite one (Backblaze B2, or a machine on your Tailscale network),
+and run it nightly from a systemd timer that alerts you when the last success is more than a day old. I have not written
+the timer yet.
+
+## 🧪 What a clean-install test found
+
+On 3 December 2026 I followed this guide from a **fresh Ubuntu Server 26.04.1 LTS install on a Hyper-V VM** (8 vCPUs, 7.3 GB RAM,
+60 GB disk, same OS, kernel and Podman 5.7.0 as my server), with a second computer driving it over SSH. It found seven problems,
+all now fixed in the repo and the docs:
+
+| # | Problem | Effect | Fix |
+| :-: | --- | --- | --- |
+| 1 | Prometheus and Grafana data folders weren't owned by the users their containers run as | Prometheus crashed at start, Grafana went down with it | `podman unshare chown` step in section 3 |
+| 2 | The start command left out `immich-machine-learning` | Immich ran with no search or face recognition, and no error | Added to the start command |
+| 3 | The machine-learning healthcheck used nested quotes that Quadlet mangled | Container read "unhealthy" forever. `podman exec` and the dry run both missed it | Uses the image's own `/usr/src/healthcheck.py` |
+| 4 | No `RestartSec=` on any unit | A crash loop hit systemd's start limit in seconds and the unit **gave up permanently** | `RestartSec=5` everywhere. Retested: it retried for over a minute and recovered by itself in 5 s once the cause was fixed |
+| 5 | Per-machine settings (GPU device, public URL) lived in the tracked Jellyfin unit | `deploy.sh` would overwrite them, and Jellyfin won't start without a GPU device | Drop-in example, and `deploy.sh` never touches `*.d` folders |
+| 6 | restic run as a normal user can't read Nextcloud's data | The backup **silently skips it** | Run restic under `podman unshare` (see [Backups](#-backups-do-this-before-you-trust-it)) |
+| 7 | Two doc errors: the LVM tip, and a `dpkg-reconfigure` line that needs a terminal and does nothing | Wrong advice | Corrected |
+
+**Measured on the VM** (empty databases, so treat the times as a floor, not a promise for a large library):
+
+| Event | Result |
+| --- | --- |
+| First start of everything, images already pulled | All healthy within about 3 minutes |
+| Clean reboot, nothing started by hand | SSH back in 41 s, 10 of 11 healthy at 52 s (the 11th was bug 3) |
+| **Hard reset in the middle of database writes** | Back to 11 healthy in 166 s. Postgres logged `not properly shut down; automatic recovery in progress`. Of 204 acknowledged commits, **none were lost** and there were no gaps |
+| Restarting one service group | Immich about 5 s down, Nextcloud about 2 s, Jellyfin about 3 s (the command waits about 31 s for "healthy"), the ML container none |
+| Restarting only `immich-database` | `immich-server` stopped too, because it `Requires=` the database |
+| Restarting only `node-exporter` | Prometheus (about 1 s) and Grafana (about 2 s) dropped too, for the same reason |
+| Rollback to the previous units | 33 s. Forward again with `deploy.sh`: 32 s |
+| Backup, then restore elsewhere | 107 of 107 files matched their checksums, owners preserved, `restic check` clean, database dump restored 205 of 205 rows |
+
+**What a VM cannot tell you:** hardware transcoding (a VM has no Intel GPU), real SMART data (`smartd` refuses to run
+on a virtual machine), and how a real consumer SSD behaves when power is cut. The hard-reset result is for a virtual disk.
+I also did not log in to Immich or Nextcloud, upload anything, or play a video: "the service answers" is not "the feature works".
 
 ## 🔭 What I would do differently
 

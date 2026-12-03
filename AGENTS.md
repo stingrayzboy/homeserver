@@ -127,6 +127,25 @@ loginctl show-user $USER | grep Linger        # must be yes, or nothing starts a
 
 ## Mistakes already made (don't repeat them)
 
+These came from running this guide on a clean VM:
+
+- **`podman exec` is not a test of a `HealthCmd`.** `exec` skips the shell step Quadlet adds, so a command with nested
+  quotes passes under `exec` and then fails as a real healthcheck (`Unterminated quoted string`). Deploy to a test
+  machine and check `podman inspect <name> --format '{{.State.Health.Status}}'`. Prefer commands with no quoting.
+- **A bind-mounted folder you create is owned by "container root".** Images that run as another user (Prometheus is 65534,
+  Grafana is 472) can't write to it. `podman unshare chown -R <uid>:<gid> <dir>` fixes it.
+- **Files the containers own are invisible to your user.** `du`, `ls` and plain `restic` get "permission denied", and `du`
+  reports **4 KB** for a folder it couldn't open. Measure and back up through `podman unshare`.
+- **A restic warning is not success.** "at least one source file could not be read" means an incomplete backup.
+- **`Restart=always` needs `RestartSec=`.** Without it a crash loop trips systemd's start limit and the unit stays dead.
+- **Quadlet drop-ins add to list settings.** Repeating `GroupAdd=keep-groups` (or `AddDevice`, `Volume`) in a drop-in and in the
+  base unit makes Podman refuse to start the container. Keep machine-specific lines out of the tracked unit.
+- **`Requires=` propagates restarts.** Restarting a database restarts its app. Restart a group in one `systemctl` command.
+- **Don't trust a metric from a tool that returned no error.** A poller written in Python silently got `No route to host` in
+  one environment while `curl` worked, and every "outage" was bogus. Look at the raw samples before reading the summary.
+- **In zsh, never name a variable `path`.** It is tied to `PATH`, and `read n p path` wipes your command path.
+- **A script piped to `bash -s` shares stdin with its commands.** A `podman` call inside can swallow the rest of the script. Copy it to the machine and run `bash file </dev/null`.
+
 - **zsh doesn't split `$VAR` into words.** Putting `ssh -o A -o B host` in a variable and running
   `$VAR` fails. Use a shell function, or run the script under `bash`.
 - **Run multi-line remote scripts as `ssh host 'bash -s' < script.sh`**, not as a long quoted string.
