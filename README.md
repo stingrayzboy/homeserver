@@ -303,8 +303,8 @@ refuses to start the container. `scripts/deploy.sh` never touches `*.d` folders,
 Then switch hardware transcoding on **inside Jellyfin** (it is off by default) and prove it works: steps 3 to 5 of the
 [hardware guide](docs/HARDWARE_ACCELERATION.md).
 
-**Intel graphics only: GPU load in Grafana (optional).** A small script reads the GPU's own counters (no root, no extra container) and
-node-exporter passes them on. It was verified on real hardware: about 0% busy at idle and 99.7% during a hardware encode.
+**GPU load and CPU heat-throttling in Grafana (optional).** A small script reads the kernel's own counters (no root, no extra container) and
+node-exporter passes them on. The GPU part is Intel-only; the throttling part works on any Intel or AMD x86 machine. It was verified on real hardware: about 0% busy at idle and 99.7% during a hardware encode.
 
 ```bash
 install -m 755 ~/homeserver-config/monitoring/gpu-metrics.sh ~/homelab/monitoring/gpu-metrics.sh

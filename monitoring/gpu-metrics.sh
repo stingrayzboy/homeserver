@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Writes integrated-GPU metrics for node-exporter's textfile collector. Needs no root.
-# Supports Intel (i915) graphics only: it reads the files the kernel already exposes under
-# /sys/class/drm/card*/gt/gt0. AMD and NVIDIA need their own exporters (docs/HARDWARE_ACCELERATION.md).
+# Writes two files for node-exporter's textfile collector. Needs no root.
+#   gpu.prom             integrated-GPU metrics. Intel (i915) only: it reads the files the kernel already
+#                        exposes under /sys/class/drm/card*/gt/gt0. AMD and NVIDIA need their own exporters
+#                        (docs/HARDWARE_ACCELERATION.md).
+#   cpu_throttle.prom    how often and for how long the CPU slowed itself down because it was too hot.
+#                        node-exporter does not export these kernel counters in a container. Intel and AMD
+#                        x86 kernels; nothing is written where the files do not exist.
 #
 #   gpu-metrics.sh [output-folder]      default: ~/homelab/monitoring/textfile
 #
@@ -11,7 +15,7 @@ set -euo pipefail
 OUT="${1:-$HOME/homelab/monitoring/textfile}"
 mkdir -p "$OUT"
 tmp=$(mktemp "$OUT/.gpu.XXXXXX")
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$OUT"/.thr.* 2>/dev/null' EXIT
 
 found=0
 {
@@ -35,6 +39,33 @@ found=0
     done
   done
 } > "$tmp"
+
+# ---- CPU thermal throttling (lifetime counters since boot) ---------------------------------------------
+T=/sys/devices/system/cpu
+if [ -r "$T/cpu0/thermal_throttle/package_throttle_count" ]; then
+  tmp2=$(mktemp "$OUT/.thr.XXXXXX")
+  {
+    # package counters are the same on every CPU (reads race by a count or two): take the highest
+    pe=$(cat $T/cpu[0-9]*/thermal_throttle/package_throttle_count | sort -n | tail -1)
+    pt=$(cat $T/cpu[0-9]*/thermal_throttle/package_throttle_total_time_ms | sort -n | tail -1)
+    # core counters are per physical core: count each core once (the first thread of each sibling list)
+    ce=0; ct=0
+    for c in $T/cpu[0-9]*; do
+      n=${c##*cpu}; first=$(cut -d, -f1 "$c/topology/thread_siblings_list" 2>/dev/null | cut -d- -f1)
+      [ "${first:-$n}" = "$n" ] || continue
+      ce=$((ce + $(cat "$c/thermal_throttle/core_throttle_count"))); ct=$((ct + $(cat "$c/thermal_throttle/core_throttle_total_time_ms")))
+    done
+    echo '# HELP homeserver_cpu_throttle_events_total Times the CPU slowed itself down because of heat, since boot.'
+    echo '# TYPE homeserver_cpu_throttle_events_total counter'
+    echo "homeserver_cpu_throttle_events_total{scope=\"package\"} $pe"
+    echo "homeserver_cpu_throttle_events_total{scope=\"core\"} $ce"
+    echo '# HELP homeserver_cpu_throttle_seconds_total Time spent slowed down because of heat, since boot.'
+    echo '# TYPE homeserver_cpu_throttle_seconds_total counter'
+    echo "homeserver_cpu_throttle_seconds_total{scope=\"package\"} $(awk -v m="$pt" 'BEGIN{printf "%.3f", m/1000}')"
+    echo "homeserver_cpu_throttle_seconds_total{scope=\"core\"} $(awk -v m="$ct" 'BEGIN{printf "%.3f", m/1000}')"
+  } > "$tmp2"
+  chmod 644 "$tmp2"; mv -f "$tmp2" "$OUT/cpu_throttle.prom"
+fi
 
 # No Intel GPU found: write nothing, so the panels show "No data" instead of a made-up zero.
 if [ "$found" = 1 ]; then chmod 644 "$tmp"; mv -f "$tmp" "$OUT/gpu.prom"; else rm -f "$OUT/gpu.prom"; fi

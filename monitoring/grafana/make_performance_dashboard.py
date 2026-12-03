@@ -117,7 +117,8 @@ SMART = 'smartctl_device_attribute{attribute_value_type="raw",attribute_name="%s
 
 P = []
 ok_steps = thr((None, "green"), (60, "yellow"), (85, "red"))
-temp_steps = thr((None, "green"), (65, "yellow"), (80, "orange"), (90, "red"))
+# Bands follow this CPU's own limits (high 94, critical 100) and its history: idle ~50, 95% of the time under 61.
+temp_steps = thr((None, "green"), (70, "yellow"), (85, "orange"), (94, "red"))
 
 # ---- 1. resource tiles (like the left column of Task Manager) -----------------------------------
 y = 0
@@ -128,7 +129,7 @@ P += [
     stat("Disk", 12, y, 4, 5, [tgt(DISK_BUSY)], "percent", "How much of the time the disk was busy with requests.", "orange", ok_steps, mn=0, mx=100, decimals=0),
     stat("Network", 16, y, 4, 5, [tgt(NET_RX, "↓ in"), tgt(NET_TX, "↑ out")], "binBps", "Wired network traffic in and out.", "teal",
          text="value_and_name"),
-    stat("Hottest core", 20, y, 4, 5, [tgt(HOT)], "celsius", "Hottest CPU core. The chip throttles at 100 °C.", None, temp_steps, mn=0, mx=100, decimals=0),
+    stat("Hottest core", 20, y, 4, 5, [tgt(HOT)], "celsius", "Hottest CPU core. This chip's own limits: high 94 °C, critical 100 °C.", None, temp_steps, mn=0, mx=100, decimals=0),
 ]
 
 # ---- 2. status strip ---------------------------------------------------------------------------
@@ -266,8 +267,21 @@ P += [
     gauge("Hottest core", 18, y + 1, 6, 8, [tgt(HOT, "", True)], "celsius", "Right now.", temp_steps, mx=100),
 ]
 
+P += [
+    ts("CPU thermal throttling", 0, y + 9, 12, 6, [
+        tgt(f'100 * rate(homeserver_cpu_throttle_seconds_total{{scope="package"}}[{R}])', "share of time slowed by heat")], "percent",
+       "How much of the time the CPU slowed itself down because it was too hot (kernel counter, per package). Near 0 means heat is not costing speed.",
+       "red", fill=25),
+    stat("Slowed by heat in this period", 12, y + 9, 6, 6, [
+        tgt('increase(homeserver_cpu_throttle_seconds_total{scope="package"}[$__range])', "time")], "s",
+         "Total seconds the CPU spent throttled over the range above.", None, thr((None, "green"), (1, "yellow"), (60, "red")), spark=False, decimals=1),
+    stat("Throttle events in this period", 18, y + 9, 6, 6, [
+        tgt('increase(homeserver_cpu_throttle_events_total{scope="package"}[$__range])', "events")], "short",
+         "How many separate times it happened. Many short events are normal for a small, hot case.", None, thr((None, "green"), (100, "yellow"), (5000, "red")), spark=False, decimals=0),
+]
+
 # ---- 9. monitoring health ----------------------------------------------------------------------
-y = 76
+y = 82
 P.append(row("🩺 Is the monitoring itself OK?", y))
 P += [
     stat("Sources", 0, y + 1, 8, 6, [tgt("up", "{{job}}", True)], "none", "1 = answering.", None, thr((None, "red"), (1, "green")), spark=False,

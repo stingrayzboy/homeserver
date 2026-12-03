@@ -432,7 +432,7 @@
       "id": 6,
       "type": "stat",
       "title": "Hottest core",
-      "description": "Hottest CPU core. The chip throttles at 100 \u00b0C.",
+      "description": "Hottest CPU core. This chip's own limits: high 94 \u00b0C, critical 100 \u00b0C.",
       "gridPos": {
         "x": 20,
         "y": 0,
@@ -468,15 +468,15 @@
               },
               {
                 "color": "yellow",
-                "value": 65
+                "value": 70
               },
               {
                 "color": "orange",
-                "value": 80
+                "value": 85
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 94
               }
             ]
           },
@@ -2968,15 +2968,15 @@
               },
               {
                 "color": "yellow",
-                "value": 65
+                "value": 70
               },
               {
                 "color": "orange",
-                "value": 80
+                "value": 85
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 94
               }
             ]
           },
@@ -2999,25 +2999,229 @@
     },
     {
       "id": 45,
+      "type": "timeseries",
+      "title": "CPU thermal throttling",
+      "description": "How much of the time the CPU slowed itself down because it was too hot (kernel counter, per package). Near 0 means heat is not costing speed.",
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "expr": "100 * rate(homeserver_cpu_throttle_seconds_total{scope=\"package\"}[$__rate_interval])",
+          "legendFormat": "share of time slowed by heat",
+          "instant": false,
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1.5,
+            "fillOpacity": 25,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 46,
+      "type": "stat",
+      "title": "Slowed by heat in this period",
+      "description": "Total seconds the CPU spent throttled over the range above.",
+      "gridPos": {
+        "x": 12,
+        "y": 75,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "expr": "increase(homeserver_cpu_throttle_seconds_total{scope=\"package\"}[$__range])",
+          "legendFormat": "time",
+          "instant": false,
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 47,
+      "type": "stat",
+      "title": "Throttle events in this period",
+      "description": "How many separate times it happened. Many short events are normal for a small, hot case.",
+      "gridPos": {
+        "x": 18,
+        "y": 75,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "expr": "increase(homeserver_cpu_throttle_events_total{scope=\"package\"}[$__range])",
+          "legendFormat": "events",
+          "instant": false,
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 100
+              },
+              {
+                "color": "red",
+                "value": 5000
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 48,
       "type": "row",
       "title": "\ud83e\ude7a Is the monitoring itself OK?",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 76,
+        "y": 82,
         "w": 24,
         "h": 1
       },
       "panels": []
     },
     {
-      "id": 46,
+      "id": 49,
       "type": "stat",
       "title": "Sources",
       "description": "1 = answering.",
       "gridPos": {
         "x": 0,
-        "y": 77,
+        "y": 83,
         "w": 8,
         "h": 6
       },
@@ -3077,13 +3281,13 @@
       }
     },
     {
-      "id": 47,
+      "id": 50,
       "type": "timeseries",
       "title": "Series and scrape time",
       "description": "A sudden jump in series means a label is exploding.",
       "gridPos": {
         "x": 8,
-        "y": 77,
+        "y": 83,
         "w": 8,
         "h": 6
       },
@@ -3146,13 +3350,13 @@
       }
     },
     {
-      "id": 48,
+      "id": 51,
       "type": "text",
       "title": "Not visible yet",
       "description": "",
       "gridPos": {
         "x": 16,
-        "y": 77,
+        "y": 83,
         "w": 8,
         "h": 6
       },
