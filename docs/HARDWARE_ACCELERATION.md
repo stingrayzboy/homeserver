@@ -22,6 +22,18 @@ nvidia-smi                                   # NVIDIA only: must list the card, 
 If `lspci` shows a GPU but `/dev/dri` has no `renderD*`, the driver isn't loaded. If `lspci` shows no GPU, you are in a virtual
 machine, or the integrated GPU is disabled in the BIOS (see the checklist below).
 
+## Watching the GPU in Grafana
+
+| GPU | How | Status |
+| --- | --- | --- |
+| **Intel** | `monitoring/gpu-metrics.sh` plus a 15-second timer: reads `rc6_residency_ms` (time the GPU slept) and the clock from `/sys/class/drm`, no root. Busy % = `100 * (1 - rate(homeserver_gpu_rc6_seconds_total[1m]))`, clamped to 0 to 100 because `rate()` can overshoot slightly | **Verified**: about 0% idle, 99.7% during a 1080p hardware encode, clock 350 to 1100 MHz |
+| Intel, per engine (render, video, blitter) | `intel_gpu_top` needs `CAP_PERFMON`: `sudo setcap cap_perfmon=ep $(which intel_gpu_top)`, then feed its JSON to the same textfile folder | Not built |
+| **AMD** | node-exporter's amdgpu hwmon and `drm` collectors | Untested |
+| **NVIDIA** | NVIDIA's `dcgm-exporter` container as a new Prometheus target | Untested |
+
+The sleep counter shows **that** the GPU is working, not **which** engine: a transcode and a screen redraw look alike. With a stream
+playing and busy near 0%, Jellyfin is using the CPU: hardware transcoding is not switched on.
+
 **What a machine with no GPU looks like (all of this is expected, not a fault):** `lspci` prints nothing for a VGA or 3D device, `ls /dev/dri`
 shows only `by-path` and `card1` (no `renderD128`), `vainfo` prints X11 or libva errors, and `podman exec jellyfin ls /dev/dri` fails.
 Copy no GPU file and stop here.

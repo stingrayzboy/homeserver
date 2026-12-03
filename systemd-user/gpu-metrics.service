@@ -1,0 +1,6 @@
+[Unit]
+Description=Write integrated-GPU metrics for node-exporter
+
+[Service]
+Type=oneshot
+ExecStart=%h/homelab/monitoring/gpu-metrics.sh

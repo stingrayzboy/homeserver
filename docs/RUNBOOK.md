@@ -35,7 +35,7 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
    - `env/grafana.env.example` -> `~/homeserver/appdata/grafana/grafana.env`
 
    The database passwords must match the ones the restored databases were created with.
-6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`.
+6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`. Make sure `~/homelab/monitoring/textfile` exists, or node-exporter (and so Prometheus and Grafana) will not start.
 7. **Deploy:** `scripts/deploy.sh --apply` (it refuses if an env file is missing).
 8. **Samba:** copy `host/smb.conf.example` to `/etc/samba/smb.conf` and review it (passwords and
    some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.

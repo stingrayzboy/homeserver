@@ -205,7 +205,7 @@ git clone https://github.com/<your-account>/homeserver.git ~/homeserver-config
 mkdir -p ~/homeserver/{data/photos,data/nextcloud,media/{movies,tv,music,homevideos},shared} \
          ~/homeserver/appdata/{immich/postgres,immich/model-cache,nextcloud/postgres,nextcloud/html,grafana} \
          ~/homeserver/jellyfin/{config,cache} \
-         ~/homelab/monitoring/{grafana,prometheus/data}
+         ~/homelab/monitoring/{grafana,prometheus/data,textfile}
 
 # Prometheus and Grafana run as their own users inside their containers (65534 and 472). A folder you
 # just created belongs to "container root", so they can't write to it: Prometheus crashes at start
@@ -301,6 +301,18 @@ refuses to start the container. `scripts/deploy.sh` never touches `*.d` folders,
 **A GPU file on a machine with no `renderD128` stops Jellyfin from starting**, so copy it only when the device exists.
 Then switch hardware transcoding on **inside Jellyfin** (it is off by default) and prove it works: steps 3 to 5 of the
 [hardware guide](docs/HARDWARE_ACCELERATION.md).
+
+**Intel graphics only: GPU load in Grafana (optional).** A small script reads the GPU's own counters (no root, no extra container) and
+node-exporter passes them on. It was verified on real hardware: about 0% busy at idle and 99.7% during a hardware encode.
+
+```bash
+install -m 755 ~/homeserver-config/monitoring/gpu-metrics.sh ~/homelab/monitoring/gpu-metrics.sh
+cp ~/homeserver-config/systemd-user/gpu-metrics.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now gpu-metrics.timer
+```
+
+Then in Grafana choose Dashboards, New, Import, and upload `monitoring/grafana/dashboards/gpu.json`. On AMD or NVIDIA the script writes
+nothing and the panels stay empty: see [`docs/HARDWARE_ACCELERATION.md`](docs/HARDWARE_ACCELERATION.md).
 
 Then open:
 

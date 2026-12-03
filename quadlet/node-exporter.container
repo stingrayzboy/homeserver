@@ -12,8 +12,10 @@ ContainerName=node-exporter
 Network=host
 
 Volume=/:/host:ro,rslave
+# GPU metrics (and anything else dropped here as *.prom) are picked up from this folder.
+Volume=%h/homelab/monitoring/textfile:/textfile:ro,Z
 
-Exec=--path.rootfs=/host
+Exec=--path.rootfs=/host --collector.textfile.directory=/textfile
 
 NoNewPrivileges=true
 ReadOnly=true
