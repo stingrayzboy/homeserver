@@ -72,9 +72,31 @@ files · security updates install themselves.
 | <img src="https://cdn.simpleicons.org/tailscale" width="22" height="22" alt="tailscale"> | [Tailscale](https://tailscale.com) | Private remote access | n/a |
 | <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> | [Podman](https://podman.io) Quadlet | Runs every container as a systemd service | n/a |
 
+## 🐳 Why Podman and Quadlet, not Docker Compose
+
+Every service here is a small [Quadlet](https://github.com/stingrayzboy/homeserver/wiki/Why-Podman-and-Quadlet) file that Podman turns into a
+systemd service, instead of one Docker Compose file. The same container images run either way. What
+changes is who manages them.
+
+| | Compose on Docker | This project (Quadlet on Podman) |
+| --- | --- | --- |
+| Who runs the containers | A root-owned Docker daemon | Your user, with no central daemon (rootless) |
+| Start at boot, in order | Daemon starts first, then a restart policy | systemd starts each unit, with `Requires=` and `After=` |
+| Logs | `docker compose logs` | `journalctl --user`, the OS's own journal |
+| Health | `healthcheck:` | `HealthCmd=`, and systemd can wait until healthy |
+| Updates | Add a tool such as Watchtower | `AutoUpdate=registry`, which rolls back an unhealthy image |
+| In git | One big file | One file per service, small diffs, and a drift check |
+| Runs on Mac or Windows | Yes | No: Linux with systemd only |
+
+**The honest trade-off:** Compose is easier to start with and works everywhere, and most apps ship a
+Compose file, so I translated Immich and Nextcloud by hand. One unit, the SMART exporter, runs as root
+because reading disk health needs raw device access. The full reasoning, a Compose-to-Quadlet cheat sheet
+and when you should pick Compose instead are on the
+[wiki page](https://github.com/stingrayzboy/homeserver/wiki/Why-Podman-and-Quadlet).
+
 ## 🗺️ Contents
 
-[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent)
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
 
 ---
 
