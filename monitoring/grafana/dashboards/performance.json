@@ -15,6 +15,16 @@
   "graphTooltip": 1,
   "timezone": "browser",
   "description": "Task-Manager-style overview: CPU, memory, GPU, disk, network and temperatures in one page.",
+  "links": [
+    {
+      "type": "link",
+      "title": "Deep dive: Node Exporter Full",
+      "url": "/d/rYdddlPWk",
+      "icon": "external link",
+      "targetBlank": false,
+      "asDropdown": false
+    }
+  ],
   "templating": {
     "list": [
       {

@@ -287,6 +287,7 @@ dash = {
     "title": "Home Server – Performance", "uid": "hs-performance", "schemaVersion": 39, "version": 1, "refresh": "30s",
     "time": {"from": "now-6h", "to": "now"}, "tags": ["homeserver", "overview"], "graphTooltip": 1, "timezone": "browser",
     "description": "Task-Manager-style overview: CPU, memory, GPU, disk, network and temperatures in one page.",
+    "links": [{"type": "link", "title": "Deep dive: Node Exporter Full", "url": "/d/rYdddlPWk", "icon": "external link", "targetBlank": False, "asDropdown": False}],
     "templating": {"list": [
         {"name": "ds", "type": "datasource", "query": "prometheus", "label": "Data source", "current": {}},
         {"name": "disk", "type": "query", "label": "Disk", "datasource": DS, "query": {"query": "label_values(node_disk_io_time_seconds_total, device)", "refId": "d"},
