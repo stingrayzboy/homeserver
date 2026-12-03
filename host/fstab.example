@@ -1,0 +1,10 @@
+# Example /etc/fstab for a default Ubuntu Server install (guided LVM layout, with swap file).
+# DO NOT copy this over your own file: the identifiers below are placeholders. Your installer
+# wrote the real ones; see them with `cat /etc/fstab` and `lsblk -f`. Edit /etc/fstab only to
+# ADD something (for example a second drive for backups), and test with `sudo mount -a` before rebooting.
+#
+# <file system>                                                  <mount> <type> <options> <dump> <pass>
+/dev/disk/by-id/dm-uuid-LVM-<volume-group-and-logical-volume-id>  /        ext4   defaults  0 1
+/dev/disk/by-uuid/<boot-partition-uuid>                           /boot    ext4   defaults  0 1
+/dev/disk/by-uuid/<efi-partition-uuid>                            /boot/efi vfat  defaults  0 1
+/swap.img                                                         none     swap   sw        0 0

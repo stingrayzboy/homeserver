@@ -580,9 +580,9 @@ and for anything that deletes data. An agent will happily run a command that wip
 | Path | What |
 | --- | --- |
 | `quadlet/` | One `.container` per service, plus the `immich` and `nextcloud` networks |
-| `systemd-user/` | Weekly auto-update timer for Jellyfin |
-| `monitoring/prometheus.yml` | Prometheus scrape config |
-| `host/` | Samba, smartd and the SMART exporter, as examples to adapt |
+| `systemd-user/` | Weekly auto-update timer for Jellyfin, and the 15-second GPU-metrics timer |
+| `monitoring/` | Prometheus scrape config, the Intel GPU metrics script, and `grafana/` (the Performance dashboard JSON, its generator, and a retired SSD dashboard kept as a backup) |
+| `host/` | Samba, smartd, the SMART exporter, an `fstab` example and Jellyfin drop-ins, all as examples to adapt (placeholders, never your real identifiers) |
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
 | `scripts/` | `deploy.sh` and `drift.sh` |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |

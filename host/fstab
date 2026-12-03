@@ -1,4 +1,0 @@
-/dev/disk/by-id/dm-uuid-LVM-1XoAb24CWnnkdcf1XnOjk8FGP5yNOiCyu9I6ojL53WPDvdlm4JrYreMwl1yTZfLe / ext4 defaults 0 1
-/dev/disk/by-uuid/35b88284-5caa-460a-aaf0-f11cc7851c2e /boot ext4 defaults 0 1
-/dev/disk/by-uuid/731E-AA02 /boot/efi vfat defaults 0 1
-/swap.img	none	swap	sw	0	0
