@@ -221,8 +221,26 @@ podman unshare chown -R 10001:10001 ~/homelab/monitoring/loki      # Loki runs a
 
 ### 4. 🔐 Create your secrets
 
-Each service reads a private env file that is **never** committed. Copy each template and fill it
-in. `CHANGE_ME` marks what you must set. Generate passwords with `openssl rand -base64 24`.
+Each service reads a private env file (database and admin passwords) that is **never** committed. One script creates them all:
+
+```bash
+cd ~/homeserver-config && scripts/setup-secrets.sh
+```
+
+For each secret it asks you to **type your own** (12 or more characters; nothing you type is shown, and you confirm it) or to **press Enter**, which
+generates a strong random password and **shows it to you once**, so copy it into a password manager. It also asks for the address you use to reach
+Nextcloud (it suggests this machine's). Everything is saved in private files (mode 600) on the server, and the two files that must agree (each database
+password, in the service's env file and in its database's) are kept identical.
+
+Safe by design: it **never overwrites** an existing env file (a database password is fixed when the database is first created, so changing it later
+locks the service out), it refuses a half-finished set instead of guessing, and passwords are typed or generated on the server, never in a command line.
+Using `scripts/deploy.sh` from another computer? It offers the same thing automatically when these files are missing. With no person at a terminal (an AI
+agent, a script) it generates quietly and does **not** print the passwords: it tells you how to read them. Add `--print` to override.
+
+<details>
+<summary>Prefer to do it by hand? The same thing without the script</summary>
+
+Copy each template and fill it in. `CHANGE_ME` marks what you must set. Generate passwords with `openssl rand -base64 24`.
 
 | Template in `env/` | Copy it to |
 | --- | --- |
@@ -255,6 +273,9 @@ unset PW_IMMICH PW_NC
 
 Your logins are now in those files (for example `grep ADMIN_PASSWORD $A/nextcloud/server.env`): note them in a password manager.
 For `POSTGRES_INITDB_ARGS`, check Immich's current documentation.
+
+
+</details>
 
 > ✅ **You should see:** `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints **nothing**, and
 > `stat -c '%a' ~/homeserver/appdata/*/*.env` prints `600` for every file.
@@ -587,7 +608,7 @@ and for anything that deletes data. An agent will happily run a command that wip
 | `monitoring/` | Prometheus scrape config, Loki and Alloy config (logs), the Intel GPU metrics script, and `grafana/` (the Performance and Logs dashboard JSON, their generator, and a retired SSD dashboard kept as a backup) |
 | `host/` | Samba, smartd, the SMART exporter, an `fstab` example and Jellyfin drop-ins, all as examples to adapt (placeholders, never your real identifiers) |
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
-| `scripts/` | `deploy.sh` and `drift.sh` |
+| `scripts/` | `deploy.sh`, `drift.sh` and `setup-secrets.sh` (creates the password files) |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |
 | `docs/HARDWARE_ACCELERATION.md` | Intel, AMD, NVIDIA and no-GPU setups for Jellyfin, and what people miss |
 | `AGENTS.md`, `CLAUDE.md` | Instructions for AI agents that help build and run the server |

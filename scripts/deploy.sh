@@ -4,6 +4,8 @@
 #   scripts/deploy.sh            show what would change
 #   scripts/deploy.sh --apply    back up, copy, pre-pull images, reload, restart the changed units once
 # Uses your SSH key (ssh-copy-id first). Never puts a password on a command line.
+# If the secret files (database and admin passwords) are missing on the server, --apply creates them first: you are asked for
+# each one, or press Enter to have a strong password generated and shown once (scripts/setup-secrets.sh).
 # Machine-specific settings go in ~/.config/containers/systemd/<unit>.container.d/*.conf on the
 # server (see host/quadlet-overrides.example). Those folders are never touched or deleted here.
 set -euo pipefail
@@ -23,7 +25,22 @@ rsync -ain --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/" 
 # Every env file the units reference must exist on the server before they restart.
 need=$(grep -h '^EnvironmentFile=' quadlet/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u)
 missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
-[ -z "$missing" ] || { echo "Missing env files on the server (create them from env/*.example):"; echo "$missing"; exit 1; }
+if [ -n "$missing" ]; then
+  echo "These secret files do not exist on the server yet:"; echo "$missing" | sed 's/^/  ~\//'
+  # Create them ON the server (the passwords are typed or generated there and never travel in a command line).
+  # With a person at the keyboard you are asked for each one, or press Enter to have a strong password generated and shown once.
+  # Without one (an agent, CI) they are generated and NOT printed; the script says where to read them.
+  rdir=$(ssh "$HOST" 'mktemp -d')
+  scp -q scripts/setup-secrets.sh env/*.example "$HOST:$rdir/"
+  if [ -t 0 ] && [ -t 1 ]; then
+    ssh -t "$HOST" "bash $rdir/setup-secrets.sh --templates $rdir"
+  else
+    ssh "$HOST" "bash $rdir/setup-secrets.sh --generate --templates $rdir"
+  fi
+  ssh "$HOST" "rm -rf $rdir"
+  missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
+  [ -z "$missing" ] || { echo "Still missing after setup:"; echo "$missing"; exit 1; }
+fi
 
 # Keep a copy of what is there now. To roll back: rsync -a --delete --exclude="*.d" it back, then daemon-reload and restart the units (docs/RUNBOOK.md).
 backup=".config/containers/systemd.bak-$(date +%Y%m%d-%H%M%S)"

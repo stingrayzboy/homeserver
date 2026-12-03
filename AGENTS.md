@@ -25,6 +25,7 @@ Server. The repo is the source of truth for the containers. The person's data is
    - changing Samba, SSH or firewall settings in a way that could lock the user out
 4. **Secrets never leave the server or enter git.**
    - Real `*.env` files are git-ignored. Only `env/*.env.example` is tracked, with `CHANGE_ME` values.
+   - Never print, echo or paste a generated password into the chat, a commit or a log. `scripts/setup-secrets.sh --generate` is safe to run: with no terminal it keeps them out of its output.
    - Never print a secret, commit one, or put one on a command line (it shows in `ps` and history).
    - If the user pastes a password into the chat, don't repeat it or save it, and suggest changing it.
    - Prefer SSH keys. Ask the user to run `ssh-copy-id` themselves.
@@ -74,7 +75,7 @@ Do these in order. Don't start a phase until the previous check passes.
 | 1. Install Ubuntu Server | Human step: USB installer, OpenSSH enabled, root volume set to the maximum size | `lsb_release -d` shows an LTS; `ssh <user>@<ip>` works; **`sudo vgs` shows `VFree` near 0** (else `lvextend`, see below) |
 | 2. Base setup | `apt` update, packages from the README, `enable-linger`, Tailscale | `loginctl show-user $USER \| grep Linger` is `yes`; if you installed Tailscale, `tailscale status` lists the machine (skip this check if the user declined it) |
 | 3. Folders | The `mkdir` block in the README | `ls ~/homeserver` shows `data appdata media jellyfin shared` |
-| 4. Secrets | Create each env file from its example, `chmod 600` | No `CHANGE_ME` left: `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints nothing; DB passwords match between each pair |
+| 4. Secrets | `scripts/setup-secrets.sh` (on the server). **Do not print the passwords it generates**: run it with `--generate` and no `--print`, then tell the person where to read them, or ask them to run it themselves so they can type their own (`! ssh -t <user>@<ip> 'cd ~/homeserver-config && scripts/setup-secrets.sh'`). It never overwrites an existing file | No `CHANGE_ME` left: `grep -l CHANGE_ME ~/homeserver/appdata/*/*.env` prints nothing; DB passwords match between each pair |
 | 5. Validate units | Dry run (below), then copy to `~/.config/containers/systemd/` | Generator exits 0 with no warnings |
 | 6. Start | `systemctl --user daemon-reload` then `start` the services | Start these eight: `jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy` (the rest start as their dependencies). **13** containers within 3 to 15 minutes depending on the download: 11 `(healthy)`, plus `loki` and `alloy`, which have no healthcheck by design (check `up{job="loki"}` and `up{job="alloy"}` in Prometheus, and Loki answers `ready` after about 90 s). The SMART exporter is a 14th, root-level one |
 | 6b. Hardware acceleration (optional; needs the containers running) | Detect the GPU, install its host driver, copy at most one GPU drop-in | `vainfo` (or `nvidia-smi`) lists the GPU; `podman exec jellyfin ls /dev/dri` shows the device; the hardware-encode test in `docs/HARDWARE_ACCELERATION.md` prints `frame=` lines. **No GPU or a VM: skip, and say so** |

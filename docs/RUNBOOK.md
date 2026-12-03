@@ -27,7 +27,7 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
 4. **Data.** Restore the backup into `~/homeserver` and `~/homelab/monitoring` (or start empty).
-5. **Secrets.** For each `env/*.env.example`, create the real file on the server:
+5. **Secrets.** Run `scripts/setup-secrets.sh` on the server (or let `scripts/deploy.sh --apply` offer it): it asks for each password or generates one and shows it once, writes the files below with mode 600, and never overwrites an existing one. Restoring from a backup? Restore the old env files instead: the databases keep the passwords they were created with. The files are:
    - `env/immich-server.env.example` -> `~/homeserver/appdata/immich/server.env`
    - `env/immich-postgres.env.example` -> `~/homeserver/appdata/immich/postgres.env`
    - `env/nextcloud-server.env.example` -> `~/homeserver/appdata/nextcloud/server.env`
