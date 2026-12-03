@@ -55,7 +55,7 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 - A bad deploy, fastest: `deploy.sh --apply` saved the old units in `~/.config/containers/systemd.bak-<time>` on the server.
   `rsync -a --delete --exclude='*.d' ~/.config/containers/systemd.bak-<time>/ ~/.config/containers/systemd/`, then
   `systemctl --user daemon-reload`, then restart the units that changed (a copy plus `daemon-reload` alone does not restart anything;
-  tested: about 33 seconds). Run `scripts/drift.sh` afterwards: it will show the server differs from git until you also revert there.
+  tested: about 33 seconds). Run `scripts/drift.sh` afterwards: it will show the server differs from git until you also revert there (and may list pending restarts for units whose files you just restored).
 - A bad tag: `git revert <commit>`, then `scripts/deploy.sh --apply`. Databases that already
   migrated forward (Immich, Nextcloud) cannot go back: restore their backup.
 - A bad Jellyfin auto-update: Podman rolls the unit back if it is not healthy after restart. To

@@ -431,8 +431,10 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 - **Image updates are deliberate.** Immich and Nextcloud are pinned to exact versions because they
   change their databases when they upgrade: read the release notes, back up, then change the tag.
   Only Jellyfin updates itself, weekly on Sundays, and rolls back if the new image is not healthy.
-- **Drift:** `scripts/drift.sh` tells you if the server was edited by hand and no longer matches
-  this repo. `scripts/deploy.sh` pushes changes from your computer (a dry run unless you pass
+- **Drift:** `scripts/drift.sh` (read-only) tells you if the server no longer matches this repo, in six groups: the container units; the config files,
+  scripts and timers you copied by hand; whether each container runs the image its unit pins and was restarted after its unit changed; the secret files
+  (present, mode 600, filled in: their contents are never read); the root-level SMART unit; and the Grafana dashboards and data sources. It masks secret-looking
+  values in any diff and exits 1 on drift. `scripts/deploy.sh` pushes changes from your computer (a dry run unless you pass
   `--apply`). Both need `export HOMESERVER=<user>@<server-ip>` first.
 - **Rolling back a deploy:** `deploy.sh --apply` first saves the old units to `~/.config/containers/systemd.bak-<time>`.
   Copying them back is **not enough on its own**: `rsync -a --delete --exclude='*.d' ~/.config/containers/systemd.bak-<time>/ ~/.config/containers/systemd/`,

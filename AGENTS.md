@@ -133,7 +133,12 @@ loginctl show-user $USER | grep Linger        # must be yes, or nothing starts a
 
 ### Check for hand edits
 
-`export HOMESERVER=<user>@<ip>; scripts/drift.sh` exits 1 and prints a diff when the server no longer matches git.
+`export HOMESERVER=<user>@<ip>; scripts/drift.sh` exits 1 when the server no longer matches git. It is read-only and checks six things:
+container units, hand-copied files (configs, the GPU script and timers; a missing GPU file is fine on a machine without a GPU), running state (the image each
+unit pins, and "started before its unit changed" = a restart is pending), secret files (exist, mode 600, no `CHANGE_ME`; contents never read), the root-level
+SMART unit, and the Grafana dashboards and data sources. Differences in the units and in config files are printed as masked diffs.
+A pending restart after a deploy is real drift, not noise: restart that unit. A change to a Grafana dashboard means edit `monitoring/grafana/make_performance_dashboard.py`
+and re-import, never fix it only in the browser.
 
 ## Mistakes already made (don't repeat them)
 

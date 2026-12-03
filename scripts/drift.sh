@@ -1,17 +1,133 @@
 #!/usr/bin/env bash
-# Is the server still what git says? Prints differences and exits 1 if there are any.
-# *.d override folders are machine-specific and are ignored.
+# Is the server still what git says? Read-only. Prints what differs and exits 1 if anything does.
+#   export HOMESERVER=<user>@<server-ip>
+#   scripts/drift.sh
+#
+# Checks:
+#   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
+#   2. Files copied by hand    configs, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
+#   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
+#   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
+#   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
+#   6. Grafana                 the Performance and Logs dashboards against monitoring/grafana/dashboards, and the two data sources
+# Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
+# Any differing text is shown with secret-looking values masked.
 set -euo pipefail
 HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
+drift=0
 mask() { sed -E 's/((PASSWORD|PASSWD|PASS|PW|SECRET|TOKEN|KEY|CREDENTIAL)[A-Za-z0-9_]*[=" ]+).*/\1***MASKED***/I; s/(--(password|passwd|token|secret)[= ]+)[^ ]*/\1***MASKED***/I'; }
-# Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards.
+ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
+bad()  { printf '  \033[31m✘\033[0m %s\n' "$*"; drift=1; }
+skip() { printf '  \033[33m·\033[0m %s\n' "$*"; }
+head1() { printf '\n%s\n' "$*"; }
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
+
+# ---- 1. container units -------------------------------------------------------------------------------------------
+head1 "1. Container units (quadlet/)"
+rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
+# Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards once.
 diff -ru quadlet "$tmp/quadlet" > "$tmp/diff.raw" || true
 if [ -s "$tmp/diff.raw" ]; then
-  mask < "$tmp/diff.raw"
-  echo; echo "Server differs from git (lines marked + exist only on the server; secret values are masked)."; exit 1
-else
-  echo "No drift: quadlet/ matches the server."
+  bad "the server's units differ from git (lines marked + exist only on the server)"; mask < "$tmp/diff.raw" | head -60 | sed 's/^/      /'
+else ok "all $(ls quadlet | wc -l | tr -d ' ') unit files match"; fi
+
+# ---- 2. files copied by hand --------------------------------------------------------------------------------------
+head1 "2. Files copied by hand"
+# repo path | path on the server (relative to the home folder) | optional (a machine without the hardware may not have it)
+manifest='monitoring/prometheus.yml|homelab/monitoring/prometheus/prometheus.yml|
+monitoring/loki-config.yml|homelab/monitoring/loki-config.yml|
+monitoring/alloy.alloy|homelab/monitoring/alloy.alloy|
+systemd-user/podman-auto-update.timer.d/schedule.conf|.config/systemd/user/podman-auto-update.timer.d/schedule.conf|
+monitoring/gpu-metrics.sh|homelab/monitoring/gpu-metrics.sh|optional
+systemd-user/gpu-metrics.service|.config/systemd/user/gpu-metrics.service|optional
+systemd-user/gpu-metrics.timer|.config/systemd/user/gpu-metrics.timer|optional'
+paths=$(echo "$manifest" | cut -d'|' -f2 | tr '\n' ' ')
+ssh "$HOST" "cd ~; for f in $paths; do if [ -e \$f ]; then sha256sum \$f; else echo \"MISSING  \$f\"; fi; done" > "$tmp/remote.sums"
+while IFS='|' read -r lp rp opt; do
+  rs=$(grep -F " $rp" "$tmp/remote.sums" | head -1 | cut -d' ' -f1)
+  if [ -z "$rs" ] || [ "$rs" = MISSING ]; then
+    if [ "$opt" = optional ]; then skip "$lp: not installed here (optional)"; else bad "$lp: missing on the server ($rp)"; fi
+  elif [ "$rs" = "$(sha "$lp")" ]; then ok "$lp"
+  else
+    bad "$lp differs from ~/$rp"
+    ssh "$HOST" "cat ~/$rp" > "$tmp/remote.file"; diff -u "$lp" "$tmp/remote.file" | mask | head -30 | sed 's/^/      /' || true
+  fi
+done <<< "$manifest"
+
+# ---- 3 to 6: checks that need to run on the server ----------------------------------------------------------------
+rdir=$(ssh "$HOST" 'mktemp -d')
+scp -q host/system/smartctl-exporter.container monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$HOST:$rdir/"
+cat > "$tmp/remote.sh" <<'REMOTE'
+#!/usr/bin/env bash
+# Runs on the server. Prints "OK|text", "BAD|text", "SKIP|text" or "HEAD|text". Never prints a secret.
+rd="$1"; cd ~
+norm() { sed -E 's/:[^:@/]*@/@/'; }      # podman drops the tag from the name when an image is pinned by tag AND digest
+echo "HEAD|3. Running state"
+for u in ~/.config/containers/systemd/*.container; do
+  n=$(grep -m1 '^ContainerName=' "$u" | cut -d= -f2); [ -n "$n" ] || continue
+  want=$(grep -m1 '^Image=' "$u" | cut -d= -f2 | norm)
+  have=$(podman inspect "$n" --format '{{.ImageName}}' 2>/dev/null | norm)
+  if [ -z "$have" ]; then echo "BAD|$n is not running"; continue; fi
+  if [ "$have" != "$want" ]; then echo "BAD|$n runs $have but its unit pins $want"; continue; fi
+  st=$(podman inspect "$n" --format '{{.State.StartedAt}}' | cut -d. -f1)
+  if [ "$(date -d "$st" +%s)" -lt "$(stat -c %Y "$u")" ]; then echo "BAD|$n started before its unit file changed: restart it"; continue; fi
+  echo "OK|$n runs its pinned image, started after its unit last changed"
+done
+echo "HEAD|4. Secret files"
+for f in $(grep -h '^EnvironmentFile=' ~/.config/containers/systemd/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u); do
+  if [ ! -s "$f" ]; then echo "BAD|~/$f is missing or empty"; continue; fi
+  m=$(stat -c %a "$f"); c=$(grep -c CHANGE_ME "$f" || true)
+  if [ "$m" != 600 ]; then echo "BAD|~/$f has mode $m, not 600"; elif [ "$c" != 0 ]; then echo "BAD|~/$f still contains CHANGE_ME"; else echo "OK|~/$f exists, mode 600, filled in"; fi
+done
+echo "HEAD|5. SMART exporter unit (root-level)"
+s=/etc/containers/systemd/smartctl-exporter.container
+if [ ! -r "$s" ]; then echo "SKIP|not installed here (it needs a real disk: see README step 7)"; else
+  d=$(grep -m1 '^AddDevice=' "$s" | sed -E 's#^AddDevice=/dev/([^:]+):.*#\1#')
+  sed "s/YOUR_DISK/$d/g" "$rd/smartctl-exporter.container" > "$rd/smart.expected"
+  if diff -q "$rd/smart.expected" "$s" >/dev/null; then echo "OK|matches host/system/smartctl-exporter.container (disk: $d)"; else
+    echo "BAD|differs from host/system/smartctl-exporter.container (disk: $d)"; diff -u "$rd/smart.expected" "$s" | head -20 | sed 's/^/ DIFF|/'; fi
 fi
+echo "HEAD|6. Grafana"
+if ! curl -fs -m5 http://127.0.0.1:3000/api/health >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:3000"; else
+RD="$rd" python3 - <<'PY'
+import json,subprocess,os
+rd=os.environ["RD"]
+pw=[l.split("=",1)[1].strip() for l in open(os.path.expanduser("~/homeserver/appdata/grafana/grafana.env")) if l.startswith("GF_SECURITY_ADMIN_PASSWORD=")][0]
+def g(path):
+    r=subprocess.run(["curl","-K","-","-s","-m15","http://127.0.0.1:3000"+path],input='user = "admin:%s"\n'%pw,capture_output=True,text=True)
+    return json.loads(r.stdout)
+def sig(d): return sorted((p.get("title",""),json.dumps([t.get("expr") for t in p.get("targets",[])]),json.dumps(p.get("gridPos"),sort_keys=True)) for p in d["panels"])
+for uid,f in (("hs-performance","performance"),("hs-logs","logs")):
+    try: live=g("/api/dashboards/uid/"+uid)["dashboard"]
+    except Exception: print("BAD|dashboard %s is not in Grafana (import monitoring/grafana/dashboards/%s.json)"%(uid,f)); continue
+    repo=json.load(open("%s/%s.json"%(rd,f)))
+    if sig(live)==sig(repo): print("OK|%s dashboard: %d panels, titles, queries and layout match the repo"%(f,len(live["panels"])))
+    else:
+        a=set(map(str,sig(live))); b=set(map(str,sig(repo)))
+        print("BAD|%s dashboard differs from the repo (edited in Grafana? regenerate with make_performance_dashboard.py and re-import)"%f)
+        print(" DIFF|only in Grafana: %s"%[eval(x)[0] for x in a-b][:6]); print(" DIFF|only in the repo: %s"%[eval(x)[0] for x in b-a][:6])
+ds={d["type"]:d["url"] for d in g("/api/datasources")}
+for t,want in (("prometheus","host.containers.internal:9090"),("loki","loki:3100")):
+    if t not in ds: print("BAD|no %s data source in Grafana"%t)
+    elif want not in ds[t]: print("BAD|%s data source points at %s, expected ...%s"%(t,ds[t],want))
+    else: print("OK|%s data source points at %s"%(t,ds[t]))
+PY
+fi
+REMOTE
+scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"
+ssh "$HOST" "bash $rdir/remote.sh $rdir; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }
+while IFS='|' read -r kind text; do
+  case "$kind" in
+    HEAD) head1 "$text" ;;
+    OK)   ok "$text" ;;
+    BAD)  bad "$text" ;;
+    SKIP) skip "$text" ;;
+    " DIFF") printf '      %s\n' "$(printf '%s' "$text" | mask)" ;;
+  esac
+done < "$tmp/remote.out"
+
+echo
+if [ "$drift" = 0 ]; then echo "No drift: the server matches git."; else echo "Drift found (✘ above). Secret values in any diff are masked."; fi
+exit "$drift"
