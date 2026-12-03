@@ -311,7 +311,7 @@ cp ~/homeserver-config/systemd-user/gpu-metrics.{service,timer} ~/.config/system
 systemctl --user daemon-reload && systemctl --user enable --now gpu-metrics.timer
 ```
 
-Then in Grafana choose Dashboards, New, Import, and upload `monitoring/grafana/dashboards/gpu.json`. On AMD or NVIDIA the script writes
+Then in Grafana choose Dashboards, New, Import, and upload `monitoring/grafana/dashboards/performance.json` (the whole-server, Task-Manager-style page, GPU included; rebuild it with `python3 monitoring/grafana/make_performance_dashboard.py`) and, if you want only the GPU, `gpu.json`. On AMD or NVIDIA the script writes
 nothing and the panels stay empty: see [`docs/HARDWARE_ACCELERATION.md`](docs/HARDWARE_ACCELERATION.md).
 
 Then open:
