@@ -10,6 +10,9 @@ ContainerName=jellyfin
 
 # Two ports, not the host's whole network: the web UI, and UDP 7359, which lets Jellyfin apps on the LAN find
 # the server by themselves. DLNA (UDP 1900) and UPnP are not used, so they are not published.
+# Known quirk: Podman 5.7's pasta publishes these on IPv4 AND IPv6 (a 0.0.0.0: prefix does not change that). If
+# Jellyfin's own EnableIPv6 setting is false (its default here), `curl localhost:8096` on the server tries ::1 first
+# and gets a reset. Use 127.0.0.1, or set EnableIPv6 to true in Jellyfin's network settings. LAN clients are unaffected.
 PublishPort=8096:8096
 PublishPort=7359:7359/udp
 

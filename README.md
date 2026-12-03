@@ -23,9 +23,10 @@ home or away. This repo is how I built mine from a used mini PC, written so you 
 
 > ⚠️ **Honest status (3 December 2026).** The services run on my server today, and I have now followed
 > this guide **from a clean Ubuntu Server install on a fresh VM**, which found and fixed seven bugs (listed
-> [below](#-what-a-clean-install-test-found)). It is **still not finished**: there is **no backup running
-> yet** on my own server, and some things (GPU transcoding, real disk SMART data, power loss on real
-> hardware) can't be tested in a VM.
+> [below](#-what-a-clean-install-test-found)), and the fixed units now **run on my own server** (deployed 3 December).
+> It is **still not finished**: there is **no backup running** (the irreplaceable files are copies of originals kept on
+> another machine), Jellyfin's weekly auto-update is configured but **not enabled or tested**, and power loss on real
+> hardware is untested.
 
 ## 🎯 The objective
 
@@ -48,7 +49,7 @@ transcoding or a full phone backup).
 | 📁 | **Open shared folders** from a Mac or PC | 📂 Samba: Movies, TV, Music, Home Videos, Shared (one user) | ✅ Running |
 | 🌍 | **Reach it from anywhere**, with no open router ports | <img src="https://cdn.simpleicons.org/tailscale" width="22" height="22" alt="tailscale"> Tailscale | ✅ Connected |
 | 📊 | **See the server's health**: CPU, memory, disk, temperature, SMART | <img src="https://cdn.simpleicons.org/prometheus" width="22" height="22" alt="prometheus"> Prometheus + <img src="https://cdn.simpleicons.org/grafana" width="22" height="22" alt="grafana"> Grafana, `smartd` | ✅ Collecting &nbsp;·&nbsp; ❌ nothing alerts me yet |
-| 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ✅ tested on a clean VM &nbsp;·&nbsp; ⚠️ not yet applied to my own server |
+| 🔁 | **Rebuild or roll back** from git | this repo, <img src="https://cdn.simpleicons.org/podman" width="22" height="22" alt="podman"> Podman Quadlet | ✅ tested on a clean VM and applied to my own server |
 | 🛟 | **Survive a dead disk** | n/a | ❌ no backup yet |
 
 **At a glance:** 11 containers · 6 services · 1 SSD (19% used, 78 of 437 GB) · 4.7 GB of photos and
@@ -286,10 +287,9 @@ unless you set up mail, so **nothing alerts you yet**.
 
 ## 🔄 Keeping it running
 
-> 📌 The healthchecks, exact version pins, `RestartSec` and the weekly Jellyfin update described here are in this
-> repo. The healthchecks, `RestartSec` and restart behaviour **have run on a clean VM**; **the weekly Jellyfin update and its
-> rollback have not been run anywhere**, and **none of it is applied to my own running server yet**, so today that still runs
-> the older units.
+> 📌 The healthchecks, exact version pins and `RestartSec` described here **run on a clean VM and on my own server**
+> (deployed 3 December). **The weekly Jellyfin auto-update and its rollback have not been run anywhere**: the label is
+> in the unit, but the timer is not enabled.
 
 - **Health:** every unit has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`.
 - **Security updates** install themselves (`unattended-upgrades`).
@@ -362,8 +362,14 @@ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT \
   -d '{"name":"prometheus","type":"prometheus","uid":"<datasource-uid>","url":"http://host.containers.internal:9090","access":"proxy","isDefault":true}'
 ```
 
-(Find the uid with `curl -u admin:<password> http://localhost:3000/api/datasources`.) I tested this on the VM: the uid stayed the same,
-the data source reported OK, and a query through Grafana returned all three Prometheus targets.
+(Find the uid with `curl -u admin:<password> http://localhost:3000/api/datasources`.) I tested this on the VM and then ran it on my own server: the uid stayed the same, the data source reported OK
+(after a few seconds, while Grafana dropped its cached copy of the old settings), both dashboards were still listed, and a query
+through Grafana returned all three Prometheus targets.
+
+**One quirk of moving Jellyfin off the host network:** on the server itself, `curl localhost:8096` now fails while `127.0.0.1:8096`
+and the LAN address work. `localhost` tries IPv6 first; Podman 5.7's pasta forwards it to Jellyfin, whose own IPv6 setting is off,
+so the connection is reset and `curl` doesn't fall back. Devices on your network are unaffected. If you need `localhost`, set
+`EnableIPv6` to `true` in Jellyfin's network settings (tested on the VM) or use `127.0.0.1`. Pinning the port to `0.0.0.0:` does **not** help.
 
 ## 🧪 What a clean-install test found
 

@@ -6,4 +6,12 @@ HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMES
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
-if diff -ru quadlet "$tmp/quadlet"; then echo "No drift: quadlet/ matches the server."; else echo; echo "Server differs from git (lines marked + exist only on the server)."; exit 1; fi
+mask() { sed -E 's/((PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY)[A-Za-z_]*=).*/\1***MASKED***/I'; }
+# Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards.
+diff -ru quadlet "$tmp/quadlet" > "$tmp/diff.raw" || true
+if [ -s "$tmp/diff.raw" ]; then
+  mask < "$tmp/diff.raw"
+  echo; echo "Server differs from git (lines marked + exist only on the server; secret values are masked)."; exit 1
+else
+  echo "No drift: quadlet/ matches the server."
+fi

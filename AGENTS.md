@@ -141,6 +141,14 @@ These came from running this guide on a clean VM:
   interfaces (node-exporter) or reach a host-loopback service (Prometheus here), and write the reason in the unit. Otherwise publish ports.
   A container on its own network reaches host services through `host.containers.internal`, but **not** ones bound to `127.0.0.1`.
   Moving a container off the host network breaks any config that says `localhost` (Grafana's data source did).
+- **After moving a container off the host network, test `localhost` AND `127.0.0.1`.** With Podman 5.7's pasta the port is published on
+  IPv4 and IPv6 regardless of a `0.0.0.0:` prefix. If the app has IPv6 off, `localhost` (which tries `::1` first) gets a *reset*, and curl does
+  not fall back. I once claimed a fix for this without testing it, and it did nothing.
+- **A LAN broadcast reaches every machine that answers it.** Verify discovery by sending to the intended server's address, not the broadcast
+  address: my first check was answered by the test VM.
+- **Never print a diff of unit files without masking.** `drift.sh` once printed a password line. It now masks `PASSWORD`, `SECRET`, `TOKEN` and
+  `KEY` values, and it was itself briefly wrong (it said "no drift" when there was drift) until tested against a planted difference.
+- **Test the failure path of a checking tool.** Plant a difference and confirm it is reported and the exit code is non-zero.
 - **`Restart=always` needs `RestartSec=`.** Without it a crash loop trips systemd's start limit and the unit stays dead.
 - **Quadlet drop-ins add to list settings.** Repeating `GroupAdd=keep-groups` (or `AddDevice`, `Volume`) in a drop-in and in the
   base unit makes Podman refuse to start the container. Keep machine-specific lines out of the tracked unit.
