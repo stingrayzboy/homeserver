@@ -86,7 +86,7 @@ changes is who manages them.
 | Start at boot, in order | Daemon starts first, then a restart policy | systemd starts each unit, with `Requires=` and `After=` |
 | Logs | `docker compose logs` | `journalctl --user`, the OS's own journal |
 | Health | `healthcheck:` | `HealthCmd=`, and systemd can wait until healthy |
-| Updates | Add a tool such as Watchtower | `AutoUpdate=registry`, which rolls back an unhealthy image |
+| Updates | Add a tool such as Watchtower | `AutoUpdate=registry`, meant to roll back an unhealthy image (configured, not yet tested) |
 | In git | One big file | One file per service, small diffs, and a drift check |
 | Runs on Mac or Windows | Yes | No: Linux with systemd only |
 
@@ -287,8 +287,9 @@ unless you set up mail, so **nothing alerts you yet**.
 ## 🔄 Keeping it running
 
 > 📌 The healthchecks, exact version pins, `RestartSec` and the weekly Jellyfin update described here are in this
-> repo and **have run on a clean VM**, but **I have not applied them to my own running server yet**, so today it
-> still runs the older units.
+> repo. The healthchecks, `RestartSec` and restart behaviour **have run on a clean VM**; **the weekly Jellyfin update and its
+> rollback have not been run anywhere**, and **none of it is applied to my own running server yet**, so today that still runs
+> the older units.
 
 - **Health:** every unit has a healthcheck, so `podman ps` shows `(healthy)` or `(unhealthy)`.
 - **Security updates** install themselves (`unattended-upgrades`).
