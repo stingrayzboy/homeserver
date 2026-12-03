@@ -14,11 +14,6 @@ Volume=%h/homeserver/jellyfin/config:/config:Z
 Volume=%h/homeserver/jellyfin/cache:/cache:Z
 Volume=%h/homeserver/media:/media:Z
 
-AddDevice=/dev/dri/renderD128:/dev/dri/renderD128
-
-GroupAdd=keep-groups
-
-Environment=JELLYFIN_PublishedServerUrl=http://192.168.1.111
 HealthCmd=curl -fsS -o /dev/null http://localhost:8096/health
 HealthInterval=30s
 HealthTimeout=10s
@@ -31,6 +26,7 @@ Notify=healthy
 
 [Service]
 Restart=always
+RestartSec=5
 TimeoutStartSec=900
 
 [Install]

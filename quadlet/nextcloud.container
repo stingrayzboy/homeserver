@@ -20,6 +20,7 @@ HealthStartPeriod=180s
 
 [Service]
 Restart=always
+RestartSec=5
 TimeoutStartSec=900
 
 [Install]

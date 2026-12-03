@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Push quadlet/ and the auto-update timer drop-in to the server. Dry run by default.
+#   export HOMESERVER=<user>@<server-ip>
 #   scripts/deploy.sh            show what would change
-#   scripts/deploy.sh --apply    copy, reload systemd, restart only the units that changed
+#   scripts/deploy.sh --apply    back up, copy, pre-pull images, reload, restart the changed units once
 # Uses your SSH key (ssh-copy-id first). Never puts a password on a command line.
+# Machine-specific settings go in ~/.config/containers/systemd/<unit>.container.d/*.conf on the
+# server (see host/quadlet-overrides.example). Those folders are never touched or deleted here.
 set -euo pipefail
 HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
 cd "$(dirname "$0")/.."
 DEST_Q='.config/containers/systemd'
 DEST_T='.config/systemd/user/podman-auto-update.timer.d'
+RSYNC_Q=(--checksum --delete --exclude='*.d/' --exclude='*.d')
 
 echo "== changes (rsync dry run) =="
-rsync -ain --delete --checksum quadlet/ "$HOST:$DEST_Q/" | grep -v '^\.' || echo "(quadlet: no changes)"
+changes=$(rsync -ain "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | grep -v '^\.' || true)
+[ -n "$changes" ] && echo "$changes" || echo "(quadlet: no changes)"
 rsync -ain --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/" | grep -v '^\.' || echo "(timer: no changes)"
 
 [ "${1:-}" = "--apply" ] || { echo; echo "Dry run only. Re-run with --apply."; exit 0; }
@@ -20,13 +25,27 @@ need=$(grep -h '^EnvironmentFile=' quadlet/*.container | sed 's/^EnvironmentFile
 missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
 [ -z "$missing" ] || { echo "Missing env files on the server (create them from env/*.example):"; echo "$missing"; exit 1; }
 
-changed=$(rsync -ai --delete --checksum quadlet/ "$HOST:$DEST_Q/" | awk '/^[<>c]f/ {print $2}')
+# Keep a copy of what is there now, so a rollback is `cp -a` and a daemon-reload.
+backup=".config/containers/systemd.bak-$(date +%Y%m%d-%H%M%S)"
+ssh "$HOST" "cp -a $DEST_Q $backup && echo 'backup: ~/$backup'"
+
+changed=$(rsync -ai "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | awk '/^[<>c]f/ {print $2}')
 ssh "$HOST" "mkdir -p $DEST_T"
 rsync -a --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/"
 ssh "$HOST" 'systemctl --user daemon-reload'
+
+units=""
+for f in $changed; do [[ $f == *.container ]] && units="$units ${f%.container}.service"; done
+[ -n "$units" ] || { echo "No container units changed. Nothing to restart."; exit 0; }
+
+# Pull the images first, so a registry outage cannot stop a service from coming back.
 for f in $changed; do
-  unit="${f%.container}.service"; [[ $f == *.container ]] || continue
-  echo "restart $unit"; ssh "$HOST" "systemctl --user restart $unit"
+  [[ $f == *.container ]] || continue
+  img=$(grep -h '^Image=' "quadlet/$f" | head -1 | sed 's/^Image=//')
+  echo "pre-pull: $img"; ssh "$HOST" "podman image exists '$img' || podman pull -q '$img' >/dev/null"
 done
-ssh "$HOST" 'systemctl --user enable --now podman-auto-update.timer; systemctl --user list-timers podman-auto-update.timer --no-legend'
+
+# One command: systemd stops and starts each unit and its dependencies once, in order.
+echo "restart:$units"
+start=$(date +%s); ssh "$HOST" "systemctl --user restart$units"; echo "restart took $(( $(date +%s) - start ))s"
 echo "== container health =="; ssh "$HOST" "podman ps --format '{{.Names}}\t{{.Status}}'"

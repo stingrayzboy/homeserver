@@ -9,7 +9,7 @@ ContainerName=immich-machine-learning
 Network=immich.network
 Volume=%h/homeserver/appdata/immich/model-cache:/cache:Z
 Environment=MACHINE_LEARNING_MODEL_REVISION=v2
-HealthCmd=python3 -c "import urllib.request;urllib.request.urlopen('http://localhost:3003/ping')"
+HealthCmd=python3 /usr/src/healthcheck.py
 HealthInterval=30s
 HealthTimeout=10s
 HealthRetries=3
@@ -17,6 +17,7 @@ HealthStartPeriod=180s
 
 [Service]
 Restart=always
+RestartSec=5
 TimeoutStartSec=300
 
 [Install]
