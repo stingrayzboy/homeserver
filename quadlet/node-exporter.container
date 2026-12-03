@@ -7,6 +7,8 @@ After=network-online.target
 Image=docker.io/prom/node-exporter:v1.9.1
 ContainerName=node-exporter
 
+# Stays on the host network ON PURPOSE: it reports the host's own network, disk and CPU numbers. In a
+# container's own network it would report the container's instead.
 Network=host
 
 Volume=/:/host:ro,rslave

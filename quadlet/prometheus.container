@@ -8,6 +8,8 @@ Requires=node-exporter.service
 Image=docker.io/prom/prometheus:v3.2.1
 ContainerName=prometheus
 
+# Stays on the host network ON PURPOSE: it scrapes the SMART exporter, which listens only on the host's
+# loopback (127.0.0.1:9633). A container on its own network can't reach a host loopback address.
 Network=host
 
 Volume=%h/homelab/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z

@@ -137,6 +137,10 @@ These came from running this guide on a clean VM:
 - **Files the containers own are invisible to your user.** `du`, `ls` and plain `restic` get "permission denied", and `du`
   reports **4 KB** for a folder it couldn't open. Measure and back up through `podman unshare`.
 - **A restic warning is not success.** "at least one source file could not be read" means an incomplete backup.
+- **`Network=host` needs a reason.** It shares the machine's whole network. Use it only when the container must see the host's own
+  interfaces (node-exporter) or reach a host-loopback service (Prometheus here), and write the reason in the unit. Otherwise publish ports.
+  A container on its own network reaches host services through `host.containers.internal`, but **not** ones bound to `127.0.0.1`.
+  Moving a container off the host network breaks any config that says `localhost` (Grafana's data source did).
 - **`Restart=always` needs `RestartSec=`.** Without it a crash loop trips systemd's start limit and the unit stays dead.
 - **Quadlet drop-ins add to list settings.** Repeating `GroupAdd=keep-groups` (or `AddDevice`, `Volume`) in a drop-in and in the
   base unit makes Podman refuse to start the container. Keep machine-specific lines out of the tracked unit.

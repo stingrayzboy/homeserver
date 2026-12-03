@@ -98,7 +98,7 @@ and when you should pick Compose instead are on the
 
 ## 🗺️ Contents
 
-[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Clean-install test](#-what-a-clean-install-test-found) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
+[What you need](#-what-you-need) · [Step by step](#-step-by-step) · [Keeping it running](#-keeping-it-running) · [Host networking](#-which-containers-share-the-hosts-network-and-why) · [Clean-install test](#-what-a-clean-install-test-found) · [Backups](#-backups-do-this-before-you-trust-it) · [What I would do differently](#-what-i-would-do-differently) · [Repo layout](#-repo-layout) · [Troubleshooting](#-troubleshooting) · [Build it with an AI agent](#-build-it-with-an-ai-agent) · [Why Podman and Quadlet](#-why-podman-and-quadlet-not-docker-compose) · [Wiki](https://github.com/stingrayzboy/homeserver/wiki)
 
 ---
 
@@ -257,7 +257,7 @@ Then open:
 - Immich: `http://<server-ip>:2283` (create the admin, then add the Immich app on your phone and
   turn on backup)
 - Nextcloud: `http://<server-ip>:8081`
-- Grafana: `http://<server-ip>:3000` (add Prometheus at `http://localhost:9090`, then import
+- Grafana: `http://<server-ip>:3000` (add a Prometheus data source at `http://host.containers.internal:9090`, **not** `localhost`: Grafana is no longer on the host network. Then import
   dashboard **1860**, "Node Exporter Full")
 
 ### 6. 📁 Network shares
@@ -334,6 +334,36 @@ rows. Restoring the Immich dump needs that image, because it uses the vector ext
 Then add the two other copies: a second drive or an offsite one (Backblaze B2, or a machine on your Tailscale network),
 and run it nightly from a systemd timer that alerts you when the last success is more than a day old. I have not written
 the timer yet.
+
+## 🔒 Which containers share the host's network, and why
+
+By default a container gets its own network and you publish only the ports it needs. `Network=host` removes that wall:
+the container shares the machine's whole network. This repo audited every container that used it (3 December 2026) and
+moved the two that didn't need it:
+
+| Container | Network | Why |
+| --- | --- | --- |
+| node-exporter | **host** | **Needed.** It reports the host's own network, disk and CPU. In its own network it would report the container's. |
+| Prometheus | **host** | **Needed, for now.** It scrapes the SMART exporter, which listens only on the host's loopback (`127.0.0.1:9633`). A container on its own network can't reach a host loopback address. |
+| Grafana | own network, port 3000 | Moved off the host. One web port. Reaches Prometheus at `http://host.containers.internal:9090`. |
+| Jellyfin | own network, ports 8096 and UDP 7359 | Moved off the host. It was there for DLNA and discovery, but DLNA and UPnP are unused. UDP 7359, which lets Jellyfin apps find the server, **answered a real LAN broadcast** in testing, and Jellyfin still sees each client's real address. |
+| Everything else | own networks | Already that way |
+
+Each `Network=host` that remains has a comment in its unit saying why. To audit your own:
+`podman inspect --format '{{.Name}} {{.HostConfig.NetworkMode}}' $(podman ps -q)` and
+`grep -l '^Network=host' quadlet/*.container`.
+
+**If you already run Grafana on the host network** (as my server did), the data source still says `localhost:9090` and goes red
+after the move. Change it once, keeping its identity, so your dashboards carry on working:
+
+```bash
+curl -u admin:<password> -H 'Content-Type: application/json' -X PUT \
+  http://localhost:3000/api/datasources/uid/<datasource-uid> \
+  -d '{"name":"prometheus","type":"prometheus","uid":"<datasource-uid>","url":"http://host.containers.internal:9090","access":"proxy","isDefault":true}'
+```
+
+(Find the uid with `curl -u admin:<password> http://localhost:3000/api/datasources`.) I tested this on the VM: the uid stayed the same,
+the data source reported OK, and a query through Grafana returned all three Prometheus targets.
 
 ## 🧪 What a clean-install test found
 

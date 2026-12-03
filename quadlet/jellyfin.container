@@ -8,7 +8,10 @@ After=network-online.target
 Image=docker.io/jellyfin/jellyfin:12.4
 ContainerName=jellyfin
 
-Network=host
+# Two ports, not the host's whole network: the web UI, and UDP 7359, which lets Jellyfin apps on the LAN find
+# the server by themselves. DLNA (UDP 1900) and UPnP are not used, so they are not published.
+PublishPort=8096:8096
+PublishPort=7359:7359/udp
 
 Volume=%h/homeserver/jellyfin/config:/config:Z
 Volume=%h/homeserver/jellyfin/cache:/cache:Z

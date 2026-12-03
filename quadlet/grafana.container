@@ -8,7 +8,9 @@ Requires=prometheus.service
 Image=docker.io/grafana/grafana:12.3.0
 ContainerName=grafana
 
-Network=host
+# Publishes one port instead of sharing the host's network. To reach Prometheus, which runs on the host
+# network, use the address http://host.containers.internal:9090 when you add the data source.
+PublishPort=3000:3000
 
 Volume=%h/homelab/monitoring/grafana:/var/lib/grafana:Z
 
