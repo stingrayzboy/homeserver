@@ -120,6 +120,10 @@ if [ -e /etc/systemd/system/homeserver-cpu-cap.service ]; then
 elif [ "$(grep -c . /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null)" = 1 ] && [ "$(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))" -gt 60 ]; then
   echo "SKIP|no CPU cap: this CPU may burst to $(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw)/1000000 )) W, more than a small case can cool (optional: host/system/homeserver-cpu-cap.service)"
 fi
+if systemctl list-unit-files cockpit.socket --no-pager 2>/dev/null | grep -q cockpit.socket; then
+  if grep -q '^ListenStream=9091' /etc/systemd/system/cockpit.socket.d/listen.conf 2>/dev/null && systemctl is-active --quiet cockpit.socket && ss -ltn | grep -q ':9091 '; then echo "OK|Cockpit (web console) listens on 9091, not on Prometheus's 9090"
+  else echo "BAD|Cockpit is installed but not on port 9091 (it must not take 9090 from Prometheus): see README, a web console"; fi
+fi
 echo "HEAD|6. Grafana"
 if ! curl -fs -m5 http://127.0.0.1:3000/api/health >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:3000"; else
 RD="$rd" python3 - <<'PY'

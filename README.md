@@ -442,7 +442,28 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
   then `systemctl --user daemon-reload`, then restart the units that changed. Details in the runbook.
 - **Rebuilding, updating and rolling back:** see [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
+## 🖥️ A web console for the server (optional)
+
+[Cockpit](https://cockpit-project.org) is a browser console for Ubuntu servers: live CPU, memory, disk and network graphs, logs, services, storage and SMART health, pending updates, a terminal, and your Podman containers. Sign in with your normal user name and password.
+Its default port, 9090, is Prometheus's here, so it is moved to **9091** (install the drop-in **before** the package, so Cockpit can never grab 9090 at boot ahead of Prometheus).
+
+```bash
+sudo install -d /etc/systemd/system/cockpit.socket.d /etc/cockpit
+sudo install -m 644 host/system/cockpit.socket.d/listen.conf /etc/systemd/system/cockpit.socket.d/listen.conf
+sudo install -m 644 host/system/cockpit.conf /etc/cockpit/cockpit.conf          # signs you out after 15 idle minutes
+sudo apt-get install -y cockpit cockpit-podman cockpit-storaged cockpit-packagekit
+sudo systemctl daemon-reload && sudo systemctl enable --now cockpit.socket
+sudo ufw allow from 192.168.1.0/24 to any port 9091 proto tcp comment cockpit   # your LAN only: use your own range
+sudo ufw allow in on tailscale0 to any port 9091 proto tcp comment cockpit      # and Tailscale, if you use it
+systemctl --user enable --now podman.socket                                      # lets the Podman page see your rootless containers
+```
+
+Open `https://<server-ip>:9091` (a self-signed certificate: accept the browser warning once). **Treat it like SSH:** it can run commands as root for a user with sudo, so keep the port on your LAN and Tailscale (never forward it on the router) and use a strong password.
+Your services are Quadlet units that restart themselves: stop or start them from Cockpit's **Services** page (switch to "User" services), not from the Podman page, or systemd will start them again.
+
 ## 🛟 Backups: do this before you trust it
+
+> **Status on my own server: removed again (4 December).** The first backup shut the machine down twice (its hardware thermal protection cut the power: the small CPU was allowed to burst far above what the case can cool). Everything below is **tested on a VM, including a full rebuild**, and stays here for you; I will try again after fixing the cooling and applying the CPU cap (`host/system/homeserver-cpu-cap.service`). If your machine is a small mini PC, apply the cap first.
 
 > **Optional, and nothing else depends on it.** The server installs, runs, updates (`deploy.sh`) and passes `drift.sh` without a backup: skip this section, and the dashboard's Backup panels simply say "Not set up". It is here because one SSD holding everything is a real risk, and the day your photos matter, you will want it.
 
