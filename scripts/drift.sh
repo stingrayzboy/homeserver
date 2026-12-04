@@ -8,7 +8,8 @@
 #   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
-#   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
+#   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in), the disk named by
+#                              /dev/disk/by-id (not sda), and smartd running
 #   6. Grafana                 the Performance and Logs dashboards against monitoring/grafana/dashboards, and the two data sources
 #   7. Backup (optional)       skipped if you never set one up; if you did: timers running, drive mounted, password file private, snapshot of /etc fresh, last good backup under 36 h, last restore test passed
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
@@ -94,13 +95,25 @@ for f in $(grep -h '^EnvironmentFile=' ~/.config/containers/systemd/*.container 
   m=$(stat -c %a "$f"); c=$(grep -c CHANGE_ME "$f" || true)
   if [ "$m" != 600 ]; then echo "BAD|~/$f has mode $m, not 600"; elif [ "$c" != 0 ]; then echo "BAD|~/$f still contains CHANGE_ME"; else echo "OK|~/$f exists, mode 600, filled in"; fi
 done
-echo "HEAD|5. SMART exporter unit (root-level)"
+echo "HEAD|5. SMART exporter unit (root-level) and smartd"
 s=/etc/containers/systemd/smartctl-exporter.container
 if [ ! -r "$s" ]; then echo "SKIP|not installed here (it needs a real disk: see README step 7)"; else
-  d=$(grep -m1 '^AddDevice=' "$s" | sed -E 's#^AddDevice=/dev/([^:]+):.*#\1#')
+  p=$(grep -m1 '^AddDevice=' "$s" | sed -E 's#^AddDevice=([^:]+):.*#\1#')
+  nd=$(ls /sys/block 2>/dev/null | grep -c '^sd')
+  case "$p" in
+    /dev/disk/by-*) d=${p#/dev/disk/by-id/} ;;
+    *) d=${p#/dev/}
+       if [ "$nd" -gt 1 ]; then echo "BAD|the exporter names its disk by letter ($p) and this machine has $nd disks: letters swap when a USB drive is attached. Use /dev/disk/by-id/ (README step 7)"
+       else echo "SKIP|the exporter names its disk by letter ($p): fine with one disk, but use /dev/disk/by-id/ before you attach another"; fi ;;
+  esac
   sed "s/YOUR_DISK/$d/g" "$rd/smartctl-exporter.container" > "$rd/smart.expected"
+  case "$p" in /dev/disk/by-*) ;; *) sed -i "s#/dev/disk/by-id/$d:#/dev/$d:#; s#AddDevice=/dev/$d:/dev/sda#AddDevice=/dev/$d:/dev/sda#" "$rd/smart.expected" ;; esac
   if diff -q "$rd/smart.expected" "$s" >/dev/null; then echo "OK|matches host/system/smartctl-exporter.container (disk: $d)"; else
     echo "BAD|differs from host/system/smartctl-exporter.container (disk: $d)"; diff -u "$rd/smart.expected" "$s" | head -20 | sed 's/^/ DIFF|/'; fi
+fi
+if [ -r /etc/smartd.conf ] && grep -qE '^/dev/' /etc/smartd.conf && ! systemd-detect-virt -q 2>/dev/null; then   # a virtual disk has no SMART: smartd cannot run in a VM
+  if grep -qE '^/dev/(sd|nvme)[a-z0-9]*[ ]' /etc/smartd.conf && [ "$(ls /sys/block | grep -c '^sd')" -gt 1 ]; then echo "BAD|/etc/smartd.conf names a disk by letter: use /dev/disk/by-id/"; fi
+  if systemctl is-active --quiet smartmontools 2>/dev/null || systemctl is-active --quiet smartd 2>/dev/null; then echo "OK|smartd is running"; else echo "BAD|smartd is not running (SMART health alerts are off): systemctl status smartmontools"; fi
 fi
 echo "HEAD|6. Grafana"
 if ! curl -fs -m5 http://127.0.0.1:3000/api/health >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:3000"; else

@@ -1,1 +1,3 @@
-/dev/YOUR_DISK -d sat -a -o on -S on -W 4,45,55 -s (S/../.././02|L/../../6/03) -m root
+# YOUR_DISK = the drive's permanent name from `ls /dev/disk/by-id/` (e.g. ata-CT480BX500SSD1_2221E634094B), NOT sda/sdb:
+# those letters swap when a USB drive is attached, and smartd then fails or watches the wrong disk.
+/dev/disk/by-id/YOUR_DISK -d sat -a -o on -S on -W 4,45,55 -s (S/../.././02|L/../../6/03) -m root

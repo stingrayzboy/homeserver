@@ -9,11 +9,13 @@ Image=quay.io/prometheuscommunity/smartctl-exporter:v0.15.0@sha256:a76e08dbf5db4
 ContainerName=smartctl-exporter
 
 User=0
-AddDevice=/dev/YOUR_DISK:/dev/YOUR_DISK
+# YOUR_DISK is the drive's PERMANENT name from /dev/disk/by-id (e.g. ata-CT480BX500SSD1_2221E634094B), never sda/sdb:
+# those letters swap when a USB drive is attached, and the exporter would then read the wrong disk. Inside the container it is always /dev/sda.
+AddDevice=/dev/disk/by-id/YOUR_DISK:/dev/sda
 
 PublishPort=127.0.0.1:9633:9633
 
-Exec=/bin/smartctl_exporter --smartctl.path=/usr/sbin/smartctl --smartctl.device=/dev/YOUR_DISK\;sat --no-smartctl.scan --smartctl.interval=60s --web.listen-address=:9633
+Exec=/bin/smartctl_exporter --smartctl.path=/usr/sbin/smartctl --smartctl.device=/dev/sda\;sat --no-smartctl.scan --smartctl.interval=60s --web.listen-address=:9633
 
 [Service]
 Restart=always

@@ -49,9 +49,51 @@ metrics() { # metrics STATUS   (0 ok, 1 failed, 2 finished with warnings)
 }
 fail() { log "FAILED: $*"; metrics 1; exit 1; }
 
+# ---- gentleness: the first backup is the heaviest thing this small server does -----------------------------------------------
+# Never start while the system is being upgraded (the first real run froze the machine at the same moment unattended-upgrades was
+# replacing systemd and util-linux; the cause was not proven, so the two simply never run together now).
+upgrading() { # true while apt or dpkg is working. NOT "unattended-upgr": a helper with that name runs on every Ubuntu machine all the time.
+  local u st
+  for u in apt-daily.service apt-daily-upgrade.service; do
+    st=$(systemctl show -p ActiveState --value "$u" 2>/dev/null); [ "$st" = activating ] || [ "$st" = active ] && return 0
+  done
+  pgrep -x apt-get >/dev/null || pgrep -x apt >/dev/null || pgrep -x dpkg >/dev/null || pgrep -f '/unattended-upgrade( |$)' >/dev/null
+}
+wait_for_upgrades() {
+  local waited=0
+  while upgrading; do
+    [ "$waited" -ge 3600 ] && fail "an upgrade has been running for an hour; not starting the backup on top of it"
+    [ "$waited" = 0 ] && log "a package upgrade is running: waiting for it to finish before backing up"
+    sleep 30; waited=$((waited+30))
+  done
+}
+# The hottest CPU core in whole degrees (BACKUP_TEMP_FILE overrides the sensor, for tests).
+max_temp() {
+  if [ -n "${BACKUP_TEMP_FILE:-}" ]; then cat "$BACKUP_TEMP_FILE" 2>/dev/null; return; fi
+  local f best=0 v
+  for f in /sys/class/hwmon/hwmon*/temp*_input; do
+    [ "$(cat "$(dirname "$f")/name" 2>/dev/null)" = coretemp ] || continue
+    v=$(cat "$f" 2>/dev/null) || continue; v=$((v/1000)); [ "$v" -gt "$best" ] && best=$v
+  done
+  [ "$best" -gt 0 ] && echo "$best"
+}
+# Pauses restic (SIGSTOP) when the CPU gets too hot and resumes it (SIGCONT) when it has cooled. A paused backup holds no extra load and loses nothing.
+heat_guard() {
+  local hi="${BACKUP_PAUSE_AT:-88}" lo="${BACKUP_RESUME_AT:-80}" every="${BACKUP_GUARD_INTERVAL:-10}" paused=0 t
+  while sleep "$every"; do
+    t=$(max_temp); [ -n "$t" ] || continue
+    if [ "$paused" = 0 ] && [ "$t" -ge "$hi" ]; then pkill -STOP -x restic; paused=1; log "CPU at ${t}C: pausing the backup until it is below ${lo}C"
+    elif [ "$paused" = 1 ] && [ "$t" -le "$lo" ]; then pkill -CONT -x restic; paused=0; log "CPU cooled to ${t}C: resuming the backup"; fi
+  done
+}
+
 mountpoint -q "$MOUNT" && [ -f "$MOUNT/.homeserver-backup" ] || fail "the backup drive is not mounted at $MOUNT (or it is the wrong drive)"
 [ -r "$RESTIC_PASSWORD_FILE" ] || fail "cannot read the restic password file $RESTIC_PASSWORD_FILE"
 [ -f "$RESTIC_REPOSITORY/config" ] || fail "no restic repository at $RESTIC_REPOSITORY (run scripts/setup-backup.sh)"
+
+wait_for_upgrades
+# A crashed earlier run leaves its lock behind; `unlock` removes only locks whose process is gone.
+restic unlock >/dev/null 2>&1 || true
 
 dump() { # dump CONTAINER NAME
   local c="$1" n="$2" out="$DUMPS/$2.sql.gz" rc
@@ -88,11 +130,14 @@ paths=(); for p in "$HS" "$HOME/homelab" "$DUMPS" "$HOST_DIR" "$HOME/.config/con
   [ -e "$p" ] && paths+=("$p") || log "skipping $p (not there)"
 done
 log "backing up: ${paths[*]}"
-podman unshare restic backup --tag nightly --host homeserver \
+heat_guard & guard=$!
+trap 'kill "$guard" 2>/dev/null; pkill -CONT -x restic 2>/dev/null' EXIT
+podman unshare restic backup --read-concurrency 1 --tag nightly --host homeserver \
   --exclude "$HS/appdata/*/postgres" --exclude "$HS/appdata/immich/model-cache" \
   --exclude "$HS/jellyfin/cache" --exclude "$HS/jellyfin/**/transcodes" --exclude "$HOME/.config/containers/auth.json" \
   "${paths[@]}"
 rc=$?
+kill "$guard" 2>/dev/null; pkill -CONT -x restic 2>/dev/null
 status=0; [ "${hostwarn:-0}" = 1 ] && status=2
 if [ "$rc" = 3 ]; then status=2; log "WARNING: restic could not read some files"
 elif [ "$rc" != 0 ]; then fail "restic backup exited with $rc"; fi

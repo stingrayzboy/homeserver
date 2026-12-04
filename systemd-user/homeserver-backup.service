@@ -6,5 +6,9 @@ Description=Nightly backup to the USB drive
 Type=oneshot
 ExecStart=%h/homelab/backup/backup.sh
 Nice=19
+# A small, hot machine: use at most two cores and bounded memory (the first backup is the heaviest job it does).
+Environment=GOMAXPROCS=2
+CPUQuota=200%
+MemoryHigh=3G
 IOSchedulingClass=idle
 TimeoutStartSec=6h

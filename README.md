@@ -381,11 +381,11 @@ On a Mac, Finder, Go, Connect to Server, `smb://<server-ip>`. On Windows, `\\<se
 ### 7. 💽 Disk health
 
 ```bash
-lsblk -d -o NAME,SIZE,MODEL          # your disk's name, for example sda or nvme0n1
-DISK=sda                              # <- change to yours
+ls -l /dev/disk/by-id/ | grep -v -- -part     # your disk's PERMANENT name, e.g. ata-CT480BX500SSD1_2221E634094B
+DISK=ata-CT480BX500SSD1_2221E634094B  # <- change to yours. Not sda: the letters swap when you plug in a USB drive (I learned this the hard way)
 sudo cp ~/homeserver-config/host/smartd.conf.example /etc/smartd.conf
 sudo cp ~/homeserver-config/host/system/smartctl-exporter.container /etc/containers/systemd/
-sudo sed -i "s/YOUR_DISK/$DISK/g" /etc/smartd.conf /etc/containers/systemd/smartctl-exporter.container   # 3 places
+sudo sed -i "s/YOUR_DISK/$DISK/g" /etc/smartd.conf /etc/containers/systemd/smartctl-exporter.container   # 2 places
 sudo systemctl enable --now smartmontools
 sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter
 ```
@@ -501,6 +501,8 @@ To really scale out, the *state* has to move out of the box first: the Postgres 
 **Tested on a VM** against a fake USB drive, **including a full disaster drill**: I recorded a checksum, owner and mode for all 28,848 files plus a marker row in both databases, moved the entire server state aside (a dead SSD), and rebuilt it from the backup and the password alone. All 13 containers came back healthy; every photo, video, Nextcloud file (owner `33:33` kept) and env file was byte-identical (only Immich's own marker files and Jellyfin's logs and task state differ, because the apps ran again), both markers and all 86 and 140 tables were back, and `scripts/drift.sh` reported no drift. Clone mode left out all machine identity. The drill found four bugs a normal backup test would never have caught (restic cannot set the owner of `/home` itself; Nextcloud's dump needs a database role that dumps leave out; the units mount cache folders the backup skips; and my first list of `/etc` files to restore was far too broad). Earlier tests: the first backup in 10 s and a second in 6 s, a restore with matching checksums and the original owners (`33:33`), the Immich database replaced from a dump
 (a table added after the snapshot disappeared; Immich healthy in 46 s), and every failure planted on purpose was caught: drive unplugged (backup refuses, nothing written to the SSD),
 a live file changed behind the backup's back, a stored pack damaged, a stopped timer and a stale backup.
+
+**The first backup is the heaviest thing this small server does, so the scripts are gentle.** They use at most two cores and 3 GB of memory at the lowest priority, **wait if a package upgrade is running** (apt, dpkg or the daily `apt-daily-upgrade`), clear the stale lock a crashed run leaves behind, and **pause restic if the CPU reaches 88 °C and resume at 80 °C** (`BACKUP_PAUSE_AT` / `BACKUP_RESUME_AT`). Start the first run when the room is cool, with the USB drive in a rear port, and watch it (`journalctl --user -u homeserver-backup -f`). My first attempt ended with the whole server frozen (below), so I would not leave a first run unattended.
 
 **This is one copy, in the same building.** The 3-2-1 rule still needs a copy offsite (Backblaze B2, or a machine on your Tailscale network). Not built yet.
 
