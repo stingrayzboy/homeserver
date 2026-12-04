@@ -68,6 +68,13 @@ units=""
 for f in $changed; do [[ $f == *.container ]] && units="$units ${f%.container}.service"; done
 [ -n "$units" ] || { echo "No container units changed. Nothing to restart."; exit 0; }
 
+# Create the host folders a changed unit mounts. A missing one makes Podman refuse to start the container
+# ("statfs ...: no such file or directory"), which is how the browser desktop first failed to start.
+for f in $changed; do
+  [[ $f == *.container ]] || continue
+  for d in $(sed -n 's/^Volume=%h\/\([^:]*\).*/\1/p' "$stage/$f"); do ssh "$HOST" "mkdir -p \"\$HOME/$d\""; done
+done
+
 # Pull the images first, so a registry outage cannot stop a service from coming back.
 for f in $changed; do
   [[ $f == *.container ]] || continue
