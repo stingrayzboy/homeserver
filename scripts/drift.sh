@@ -117,7 +117,7 @@ if [ -r /etc/smartd.conf ] && grep -qE '^/dev/' /etc/smartd.conf && ! systemd-de
 fi
 if [ -e /etc/systemd/system/homeserver-cpu-cap.service ]; then
   if systemctl is-active --quiet homeserver-cpu-cap.service && [ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null)" = 1 ]; then echo "OK|the CPU cap is active (turbo off, short-term limit $(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0)/1000000 )) W)"; else echo "BAD|homeserver-cpu-cap is installed but not in effect"; fi
-elif [ "$(grep -c . /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null)" = 1 ] && [ "$(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))" -gt 60 ]; then
+elif [ ! -e ~/.config/homeserver/declined-cpu-cap ] && [ "$(grep -c . /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null)" = 1 ] && [ "$(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))" -gt 60 ]; then
   echo "SKIP|no CPU cap: this CPU may burst to $(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw)/1000000 )) W, more than a small case can cool (optional: host/system/homeserver-cpu-cap.service)"
 fi
 if systemctl list-unit-files cockpit.socket --no-pager 2>/dev/null | grep -q cockpit.socket; then

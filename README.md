@@ -463,7 +463,7 @@ Your services are Quadlet units that restart themselves: stop or start them from
 
 ## 🛟 Backups: do this before you trust it
 
-> **Status on my own server: removed again (4 December).** The first backup shut the machine down twice (its hardware thermal protection cut the power: the small CPU was allowed to burst far above what the case can cool). Everything below is **tested on a VM, including a full rebuild**, and stays here for you; I will try again after fixing the cooling and applying the CPU cap (`host/system/homeserver-cpu-cap.service`). If your machine is a small mini PC, apply the cap first.
+> **Status on my own server: removed again (4 December).** The first backup shut the machine down twice (its hardware thermal protection cut the power: the small CPU was allowed to burst far above what the case can cool). Everything below is **tested on a VM, including a full rebuild**, and stays here for you; I will try again after fixing the cooling. I chose not to cap the CPU on my server; if yours is a small mini PC and you want a safety margin, `host/system/homeserver-cpu-cap.service` does it (turbo off, lower power limits).
 
 > **Optional, and nothing else depends on it.** The server installs, runs, updates (`deploy.sh`) and passes `drift.sh` without a backup: skip this section, and the dashboard's Backup panels simply say "Not set up". It is here because one SSD holding everything is a real risk, and the day your photos matter, you will want it.
 
