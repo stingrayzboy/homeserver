@@ -478,6 +478,11 @@ sudo ufw allow from 192.168.1.0/24 to any port 3010 proto tcp comment webtop    
 sudo ufw allow in on tailscale0 to any port 3010 proto tcp comment webtop
 ```
 
+**Good to know:**
+- **You are `abc`, not your server login.** The desktop is a sandboxed account inside the container (its home is the desktop's own `config` folder). It is deliberately not `faraz`, and it cannot be renamed: 14 of the image's start-up scripts name `abc`. For your real shell, open the terminal in the desktop and run `ssh <user>@<server-ip>`.
+- **The screen is fixed at 1600x900, 96 DPI, 30 fps to start (max 60).** By default the desktop is sized to your browser's full pixel count (2944x1600 on a Retina Mac): tiny text and a heavy software-encoding load on a small CPU. Change `SELKIES_MANUAL_WIDTH`, `SELKIES_MANUAL_HEIGHT`, `SELKIES_SCALING_DPI` (96, 120, 144, ...) and `SELKIES_FRAMERATE` in `optional/webtop.container`, then `deploy.sh --apply`. The server locks the resolution, so the picker in the page's sidebar cannot override it.
+- **A sign-in prompt in the browser is normal.** User `admin`, the password from `deploy.sh` (or read it from `~/homeserver/appdata/webtop/webtop.env`).
+
 It sees your media and `shared` folders **read-only** (open `/media` or `/shared` in the file manager). The container is limited to 2 cores and 2 GB, so a runaway browser tab cannot take the server with it. **It has internet and LAN access and anyone who gets in can use it:** a strong password, and never forward 3010 on your router. To remove it: delete the line from `optional/enabled`, run `deploy.sh --apply`, and `rm -r ~/homeserver/appdata/webtop`.
 
 ## 🛟 Backups: do this before you trust it
