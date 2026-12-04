@@ -35,11 +35,11 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
    - `env/grafana.env.example` -> `~/homeserver/appdata/grafana/grafana.env`
 
    The database passwords must match the ones the restored databases were created with.
-6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`. Make sure `~/homelab/monitoring/textfile` exists, or node-exporter (and so Prometheus and Grafana) will not start. Logs: copy `monitoring/loki-config.yml` and `monitoring/alloy.alloy` to `~/homelab/monitoring/`, create `~/homelab/monitoring/{loki,alloy-data}`, and `podman unshare chown -R 10001:10001 ~/homelab/monitoring/loki`. In Grafana add a Loki data source (`http://loki:3100`) and import `logs.json`.
+6. **Prometheus config:** copy `monitoring/prometheus.yml` to `~/homelab/monitoring/prometheus/`. Make sure `~/homelab/monitoring/textfile` exists, or node-exporter (and so Prometheus and Grafana) will not start. Logs: copy `monitoring/loki-config.yml` and `monitoring/alloy.alloy` to `~/homelab/monitoring/`, create `~/homelab/monitoring/{loki,alloy-data}`, and `podman unshare chown -R 10001:10001 ~/homelab/monitoring/loki`. Grafana's data sources and the two dashboards are provisioned from files: run `scripts/install-grafana-provisioning.sh` before starting Grafana.
 7. **Deploy:** `scripts/deploy.sh --apply` (it refuses if an env file is missing).
 8. **Samba:** copy `host/smb.conf.example` to `/etc/samba/smb.conf` and review it (passwords and
    some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.
-9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Pin its `latest` tag first, and replace `YOUR_DISK` in both `/etc/smartd.conf` and the exporter unit with `sed` (three places).
+9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Its image is pinned by tag and digest in the repo (v0.15.0). Replace `YOUR_DISK` in both `/etc/smartd.conf` and the exporter unit with `sed` (three places).
 10. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
    Nextcloud on :8081, Grafana on :3000.
 
@@ -73,5 +73,4 @@ Rebuild onto a spare disk or VM using only this repo and a backup, and note the 
 
 - **No backup exists yet.** Everything is on one SSD. Do this before anything else.
 - SMART is monitored (`smartd` plus `smartctl-exporter` into Prometheus), but nothing alerts you: `smartd` mails `root`, which goes nowhere without a mail setup, and I have not checked for Grafana alert rules.
-- Grafana dashboards are inside `grafana.db`, not in git. Provision them as files when you next edit one.
 - The server's SSH, SMB and system packages are set up by hand. This runbook is how to redo them.

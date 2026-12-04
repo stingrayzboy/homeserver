@@ -1,0 +1,14 @@
+# Loads every .json file in this folder as a dashboard, and again whenever a file changes.
+# Edit monitoring/grafana/make_performance_dashboard.py, regenerate, copy the JSON over: do not edit in the browser
+# (a provisioned dashboard cannot be saved from the browser; that is the point).
+apiVersion: 1
+providers:
+  - name: homeserver
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards

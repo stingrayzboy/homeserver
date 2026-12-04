@@ -1,0 +1,24 @@
+# Grafana creates these two data sources at start-up, so a rebuilt server needs no clicking.
+# Prometheus runs on the host network, so Grafana (on the `monitoring` network) reaches it through host.containers.internal.
+apiVersion: 1
+# A data source made by hand with the same name but another id makes provisioning fail and Grafana exit
+# ("data source not found"). Deleting by name first lets the file take over cleanly; it is harmless once they are provisioned.
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+  - name: Loki
+    orgId: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://host.containers.internal:9090
+    isDefault: true
+    editable: false
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false

@@ -15,6 +15,8 @@ Network=monitoring.network
 PublishPort=3000:3000
 
 Volume=%h/homelab/monitoring/grafana:/var/lib/grafana:Z
+# Data sources and dashboards come from files (monitoring/grafana/provisioning and dashboards/), copied here by hand: see the README.
+Volume=%h/homelab/monitoring/grafana-provisioning:/etc/grafana/provisioning:ro,Z
 
 EnvironmentFile=%h/homeserver/appdata/grafana/grafana.env
 Environment=GF_SECURITY_ADMIN_USER=admin

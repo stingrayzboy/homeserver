@@ -5,7 +5,7 @@
 #
 # Checks:
 #   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
-#   2. Files copied by hand    configs, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
+#   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
@@ -40,6 +40,10 @@ manifest='monitoring/prometheus.yml|homelab/monitoring/prometheus/prometheus.yml
 monitoring/loki-config.yml|homelab/monitoring/loki-config.yml|
 monitoring/alloy.alloy|homelab/monitoring/alloy.alloy|
 systemd-user/podman-auto-update.timer.d/schedule.conf|.config/systemd/user/podman-auto-update.timer.d/schedule.conf|
+monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/grafana-provisioning/datasources/datasources.yml|
+monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml|
+monitoring/grafana/dashboards/performance.json|homelab/monitoring/grafana-provisioning/dashboards/performance.json|
+monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/dashboards/logs.json|
 monitoring/gpu-metrics.sh|homelab/monitoring/gpu-metrics.sh|optional
 systemd-user/gpu-metrics.service|.config/systemd/user/gpu-metrics.service|optional
 systemd-user/gpu-metrics.timer|.config/systemd/user/gpu-metrics.timer|optional'

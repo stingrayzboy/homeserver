@@ -80,7 +80,7 @@ Do these in order. Don't start a phase until the previous check passes.
 | 6. Start | `systemctl --user daemon-reload` then `start` the services | Start these eight: `jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy` (the rest start as their dependencies). **13** containers within 3 to 15 minutes depending on the download: 11 `(healthy)`, plus `loki` and `alloy`, which have no healthcheck by design (check `up{job="loki"}` and `up{job="alloy"}` in Prometheus, and Loki answers `ready` after about 90 s). The SMART exporter is a 14th, root-level one |
 | 6b. Hardware acceleration (optional; needs the containers running) | Detect the GPU, install its host driver, copy at most one GPU drop-in | `vainfo` (or `nvidia-smi`) lists the GPU; `podman exec jellyfin ls /dev/dri` shows the device; the hardware-encode test in `docs/HARDWARE_ACCELERATION.md` prints `frame=` lines. **No GPU or a VM: skip, and say so** |
 | 6c. Jellyfin address | Copy `host/quadlet-overrides.example/jellyfin.container.d` into `~/.config/containers/systemd/`, replace `SERVER_IP` in `10-local.conf` (keep `:8096`), restart Jellyfin | Unicast discovery returns the right address: `printf 'who is JellyfinServer?' \| nc -u -w2 <ip> 7359` shows `http://<ip>:8096` |
-| 6d. Grafana data source | Add Prometheus at `http://host.containers.internal:9090` (not `localhost`) | `GET /api/datasources` lists one; the target page in Prometheus is up |
+| 6d. Grafana data sources and dashboards | Run `scripts/install-grafana-provisioning.sh` BEFORE Grafana's first start (or restart Grafana after). Data sources and the two dashboards are provisioned from files: do not add them by hand (a hand-made source of the same name is deleted by the file, which is intended). Only dashboard 1860 is imported by hand | `GET /api/datasources` lists `Prometheus` and `Loki` (uids `prometheus`, `loki`); both dashboards report `meta.provisioned=true` |
 | 7. Samba | Copy `host/smb.conf.example`, `smbpasswd -a`, restart `smbd` | `smbclient -L //localhost -U <user>` lists the shares |
 | 8. Disk health | smartd and the exporter from `host/` | `sudo smartctl -H /dev/<disk>` says PASSED; the exporter answers on `127.0.0.1:9633` |
 | 9. Backups | **Not implemented.** Propose a design and ask. | A restore of one file has actually been tried |
@@ -138,7 +138,7 @@ container units, hand-copied files (configs, the GPU script and timers; a missin
 unit pins, and "started before its unit changed" = a restart is pending), secret files (exist, mode 600, no `CHANGE_ME`; contents never read), the root-level
 SMART unit, and the Grafana dashboards and data sources. Differences in the units and in config files are printed as masked diffs.
 A pending restart after a deploy is real drift, not noise: restart that unit. A change to a Grafana dashboard means edit `monitoring/grafana/make_performance_dashboard.py`
-and re-import, never fix it only in the browser.
+then run `scripts/install-grafana-provisioning.sh` (Grafana picks the files up within 30 s). Never fix it only in the browser: provisioned dashboards cannot be saved there.
 
 ## Mistakes already made (don't repeat them)
 
