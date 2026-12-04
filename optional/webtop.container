@@ -29,6 +29,13 @@ Environment=PUID=1000
 Environment=PGID=1000
 Environment=TZ=Etc/UTC
 Environment="TITLE=Home Server"
+# The screen. By default the desktop is sized to your browser at its full pixel count (2944x1600 on a Retina Mac): tiny text, and a lot for the
+# server to encode on its CPU. A fixed, smaller screen is bigger on your display and much lighter. Change the numbers to taste (for example
+# 1920x1080), and SCALING_DPI to 120 or 144 for larger text. FRAMERATE is "start,min-max": starts at 30 and never goes above 60.
+Environment=SELKIES_MANUAL_WIDTH=1600
+Environment=SELKIES_MANUAL_HEIGHT=900
+Environment=SELKIES_SCALING_DPI=96
+Environment=SELKIES_FRAMERATE=30,8-60
 
 # Browsers need a large shared-memory area to avoid crashing.
 ShmSize=1g
