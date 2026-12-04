@@ -2,7 +2,7 @@
 
 Data lives under `~/homeserver` (data, appdata, media, jellyfin) and `~/homelab/monitoring`.
 Config lives in this repo. **The repo does not contain your data**: photos, Nextcloud files and
-the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 11); that is one copy in the same room, so see "Known gaps".
+the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 10, optional); that is one copy in the same room, so see "Known gaps".
 
 ## Where things are
 
@@ -41,7 +41,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 11
 8. **Samba:** copy `host/smb.conf.example` to `/etc/samba/smb.conf` and review it (passwords and
    some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.
 9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Its image is pinned by tag and digest in the repo (v0.15.0). Replace `YOUR_DISK` in both `/etc/smartd.conf` and the exporter unit with `sed` (three places).
-10. **Backup:** with the USB drive attached, run `scripts/setup-backup.sh` **yourself, at the keyboard** (it asks for sudo and erases the drive only after you type a confirmation). Then `systemctl --user start --no-block homeserver-backup.service` for the first run, and `scripts/drift.sh` should show section 7 green.
+10. **Backup (optional, recommended):** skip it and nothing else changes. With a USB drive attached, run `scripts/setup-backup.sh` **yourself, at the keyboard** (it asks for sudo and erases the drive only after you type a confirmation). Then `systemctl --user start --no-block homeserver-backup.service` for the first run, and `scripts/drift.sh` should show section 7 green.
 11. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
    Nextcloud on :8081, Grafana on :3000.
 

@@ -3074,7 +3074,7 @@
     {
       "id": 46,
       "type": "row",
-      "title": "\ud83d\udcbe Backup (USB drive)",
+      "title": "\ud83d\udcbe Backup (optional: shows \"Not set up\" until you run scripts/setup-backup.sh)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -3135,7 +3135,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3223,7 +3224,8 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3306,7 +3308,8 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3377,7 +3380,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 0
+          "decimals": 0,
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3460,7 +3464,8 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3530,7 +3535,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3603,7 +3609,8 @@
               "group": "A"
             }
           },
-          "min": 0
+          "min": 0,
+          "noValue": "Not set up"
         },
         "overrides": []
       },
@@ -3665,7 +3672,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "blue"
-          }
+          },
+          "noValue": "Not set up"
         },
         "overrides": []
       },

@@ -10,7 +10,7 @@
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
 #   6. Grafana                 the Performance and Logs dashboards against monitoring/grafana/dashboards, and the two data sources
-#   7. Backup                  timers running, drive mounted, password file private, snapshot of /etc fresh, last good backup under 36 h, last restore test passed
+#   7. Backup (optional)       skipped if you never set one up; if you did: timers running, drive mounted, password file private, snapshot of /etc fresh, last good backup under 36 h, last restore test passed
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
 # Any differing text is shown with secret-looking values masked.
 set -euo pipefail
@@ -45,14 +45,14 @@ monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/g
 monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml|
 monitoring/grafana/dashboards/performance.json|homelab/monitoring/grafana-provisioning/dashboards/performance.json|
 monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/dashboards/logs.json|
-backup/backup.sh|homelab/backup/backup.sh|
-backup/restore.sh|homelab/backup/restore.sh|
-backup/verify.sh|homelab/backup/verify.sh|
-backup/restore-server.sh|homelab/backup/restore-server.sh|
-systemd-user/homeserver-backup.service|.config/systemd/user/homeserver-backup.service|
-systemd-user/homeserver-backup.timer|.config/systemd/user/homeserver-backup.timer|
-systemd-user/homeserver-backup-verify.service|.config/systemd/user/homeserver-backup-verify.service|
-systemd-user/homeserver-backup-verify.timer|.config/systemd/user/homeserver-backup-verify.timer|
+backup/backup.sh|homelab/backup/backup.sh|optional
+backup/restore.sh|homelab/backup/restore.sh|optional
+backup/verify.sh|homelab/backup/verify.sh|optional
+backup/restore-server.sh|homelab/backup/restore-server.sh|optional
+systemd-user/homeserver-backup.service|.config/systemd/user/homeserver-backup.service|optional
+systemd-user/homeserver-backup.timer|.config/systemd/user/homeserver-backup.timer|optional
+systemd-user/homeserver-backup-verify.service|.config/systemd/user/homeserver-backup-verify.service|optional
+systemd-user/homeserver-backup-verify.timer|.config/systemd/user/homeserver-backup-verify.timer|optional
 monitoring/gpu-metrics.sh|homelab/monitoring/gpu-metrics.sh|optional
 systemd-user/gpu-metrics.service|.config/systemd/user/gpu-metrics.service|optional
 systemd-user/gpu-metrics.timer|.config/systemd/user/gpu-metrics.timer|optional'
@@ -128,8 +128,8 @@ for t,want in (("prometheus","host.containers.internal:9090"),("loki","loki:3100
     else: print("OK|%s data source points at %s"%(t,ds[t]))
 PY
 fi
-echo "HEAD|7. Backup (is it actually working?)"
-if [ ! -x ~/homelab/backup/backup.sh ]; then echo "BAD|the backup is not set up: run scripts/setup-backup.sh on the server"; else
+echo "HEAD|7. Backup (optional: checked only if you set it up)"
+if [ ! -x ~/homelab/backup/backup.sh ]; then echo "SKIP|no backup is set up here (optional but recommended: scripts/setup-backup.sh)"; else
   for t in homeserver-backup.timer homeserver-backup-verify.timer; do
     if systemctl --user is-active --quiet $t; then echo "OK|$t is active"; else echo "BAD|$t is not active"; fi; done
   if mountpoint -q /mnt/backup && [ -f /mnt/backup/.homeserver-backup ]; then echo "OK|the backup drive is mounted ($(df -h --output=avail /mnt/backup | tail -1 | tr -d ' ') free)"; else echo "BAD|the backup drive is not mounted at /mnt/backup"; fi

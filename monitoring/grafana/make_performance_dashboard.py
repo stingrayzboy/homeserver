@@ -297,7 +297,7 @@ def mapped(panel, mapping):
 
 
 y = 82
-P.append(row("💾 Backup (USB drive)", y))
+P.append(row("💾 Backup (optional: shows \"Not set up\" until you run scripts/setup-backup.sh)", y))
 P += [
     stat("Last good backup", 0, y + 1, 4, 5, [tgt("time() - homeserver_backup_last_success_timestamp_seconds", "age")], "s",
          "How long ago a backup finished with no problems. It runs nightly at 03:30: green under 26 hours, red after 2 days.", None,
@@ -324,6 +324,10 @@ P += [
     ts("How long each backup takes", 12, y + 6, 12, 6, [tgt("homeserver_backup_duration_seconds", "seconds")], "s",
        "The first backup is slow; later ones only read what changed.", "blue", fill=10),
 ]
+# The backup is optional (scripts/setup-backup.sh). Without one these panels say so instead of looking broken.
+for _p in P:
+    if _p["gridPos"]["y"] > y and _p["gridPos"]["y"] < y + 12 and _p["type"] != "row":
+        _p["fieldConfig"]["defaults"]["noValue"] = "Not set up"
 
 # ---- 9. monitoring health ----------------------------------------------------------------------
 y = 95

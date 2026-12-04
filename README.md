@@ -444,6 +444,8 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 
 ## 🛟 Backups: do this before you trust it
 
+> **Optional, and nothing else depends on it.** The server installs, runs, updates (`deploy.sh`) and passes `drift.sh` without a backup: skip this section, and the dashboard's Backup panels simply say "Not set up". It is here because one SSD holding everything is a real risk, and the day your photos matter, you will want it.
+
 An external USB drive and one script give you a **nightly, encrypted, tested backup**. Plug the drive in, then run this **on the server, at the keyboard**
 (it asks for your sudo password, shows you what is on the drive, and **erases it only after you type the confirmation**):
 
