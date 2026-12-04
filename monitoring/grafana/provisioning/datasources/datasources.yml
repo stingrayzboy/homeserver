@@ -2,11 +2,15 @@
 # Prometheus runs on the host network, so Grafana (on the `monitoring` network) reaches it through host.containers.internal.
 apiVersion: 1
 # A data source made by hand with the same name but another id makes provisioning fail and Grafana exit
-# ("data source not found"). Deleting by name first lets the file take over cleanly; it is harmless once they are provisioned.
+# ("data source not found"). The lowercase names are what people usually type when adding them by hand. Deleting by name first lets the file take over cleanly; it is harmless once they are provisioned.
 deleteDatasources:
   - name: Prometheus
     orgId: 1
   - name: Loki
+    orgId: 1
+  - name: prometheus
+    orgId: 1
+  - name: loki
     orgId: 1
 datasources:
   - name: Prometheus
