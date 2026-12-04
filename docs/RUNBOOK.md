@@ -57,7 +57,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 10
 
 ## Rolling back
 
-- A bad deploy, fastest: `deploy.sh --apply` saved the old units in `~/.config/containers/systemd.bak-<time>` on the server.
+- A bad deploy, fastest: `deploy.sh --apply` saved the old units in `~/.config/containers/systemd.bak-<time>` on the server (the newest 5 are kept).
   `rsync -a --delete --exclude='*.d' ~/.config/containers/systemd.bak-<time>/ ~/.config/containers/systemd/`, then
   `systemctl --user daemon-reload`, then restart the units that changed (a copy plus `daemon-reload` alone does not restart anything;
   tested: about 33 seconds). Run `scripts/drift.sh` afterwards: it will show the server differs from git until you also revert there (and may list pending restarts for units whose files you just restored).

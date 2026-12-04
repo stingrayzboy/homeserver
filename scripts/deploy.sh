@@ -58,6 +58,9 @@ fi
 # Keep a copy of what is there now. To roll back: rsync -a --delete --exclude="*.d" it back, then daemon-reload and restart the units (docs/RUNBOOK.md).
 backup=".config/containers/systemd.bak-$(date +%Y%m%d-%H%M%S)"
 ssh "$HOST" "cp -a $DEST_Q $backup && echo 'backup: ~/$backup'"
+# Keep the newest 5 rollback copies; each deploy makes one and they would otherwise pile up.
+ssh "$HOST" 'ls -dt ~/.config/containers/systemd.bak-* 2>/dev/null | tail -n +6 | xargs -r rm -rf'
+
 
 changed=$(rsync -ai "${RSYNC_Q[@]}" "$stage/" "$HOST:$DEST_Q/" | awk '/^[<>c]f/ {print $2}')
 ssh "$HOST" "mkdir -p $DEST_T"
