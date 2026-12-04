@@ -459,11 +459,11 @@ and installs three scripts and two timers:
 | --- | --- | --- |
 | `backup/backup.sh` | every night, 03:30 | Dumps both databases and checks the dumps, then `restic backup` under `podman unshare`, keeps 7 daily, 4 weekly and 12 monthly snapshots, and writes metrics. **It refuses to run if the right drive is not mounted**, so a missing drive can never fill the SSD. A restic warning (unreadable files) counts as a failed backup, not a success |
 | `backup/verify.sh` | Sundays, 05:30 | Proves it can be restored: `restic check` (a random tenth of the data, all of it on the first Sunday of the month), restores the database dumps, then restores 20 random files and compares them byte for byte with the live copies |
+| `backup/host-snapshot.sh` | every night, 03:15, **as root** | Packs `/etc`, the Samba passwords, the Tailscale identity and package lists into `~/backup-host` (mode 700) so the 03:30 backup can include what only root can read. Installed root-owned in `/usr/local/sbin` (a file you can edit must never run as root) |
 | `backup/restore.sh` | when you need it | `list`, `ls`, `get <snapshot> <empty-folder>` (never writes over live data), `db immich` or `db nextcloud` (fetches the dump; `--load` replaces the live database after you type a confirmation) |
+| `backup/restore-server.sh` | after a disaster, or to make a copy | **Rebuilds a whole server from the backup** (below) |
 
-**What is backed up:** photos and Nextcloud files (`data/`), the env files and Nextcloud app (`appdata/`, without the live Postgres folders and Immich's model cache),
-`media/homevideos` (your own videos; movies, TV and music can be fetched again, so they are left out), Jellyfin's settings (not its cache), Grafana, and the two database dumps.
-To change the list, edit `backup/backup.sh`.
+**What is backed up: the whole server, so you can rebuild it.** Everything under `~/homeserver` (photos, Nextcloud files and app, **movies, TV, music, home videos, `shared`**, Jellyfin settings, the env files) and `~/homelab` (monitoring configs, Grafana, Prometheus and Loki history, these scripts), the two databases (dumped, with their **users**), your unit files and SSH keys, and a **nightly root-level snapshot of `/etc`** (Samba and its password database, SMART, SSH, network, the Tailscale identity) plus package, disk and network lists. Left out on purpose: the live Postgres folders (the dumps replace them), caches that rebuild themselves (Jellyfin's cache, Immich's model cache) and container images (pinned by digest, pulled again). About 200 GB on my server (22% of the 1 TB drive). To change the list, edit `backup/backup.sh`.
 
 The Performance dashboard has a **Backup** section: age of the last good backup, last result, restore-test result and age, whether the drive is connected, space left.
 `scripts/drift.sh` fails if a timer is stopped, the drive is missing, the last backup is more than 36 hours old or the last restore test failed.
@@ -479,7 +479,24 @@ Look inside or restore (all on the server):
 > ⚠️ **Why `podman unshare`.** Files that Nextcloud and the databases own show up on the host under IDs your own user can't read. Run as a normal user, restic prints one warning and
 > **silently leaves them out**: I watched it skip the whole Nextcloud data folder, and `du` reported my Nextcloud data as 4 KB when it is actually 67 MB. The scripts handle it.
 
-**Tested on a VM** against a fake USB drive: the first backup in 10 s and a second in 6 s, a restore with matching checksums and the original owners (`33:33`), the Immich database replaced from a dump
+### 🏗️ Rebuild the whole server (dead SSD) or make a copy
+
+On a **fresh Ubuntu LTS install with the same user name**, with the backup drive attached, and the backup password (from your password manager) saved as `~/homeserver/appdata/backup/restic-password`, mode 600
+(the copy that was on the lost SSD is gone, which is why the password lives in a password manager). Copy `backup/restore-server.sh` and `backup/restore.sh` from this repo to the machine, then:
+
+```bash
+./restore-server.sh --mode disaster            # shows the plan and changes nothing
+./restore-server.sh --mode disaster --apply    # asks you to type REBUILD, then does it
+```
+
+It installs the packages, restores the data and unit files, restores the machine settings (`/etc` subset), starts the databases empty and loads them from the dumps (roles first), creates the folders the units mount, starts everything, and hands the backup drive back to the nightly backup.
+**`--mode clone`** is for an *additional* server: the same software, settings and data, but a **new machine identity**. It leaves out the SSH host keys, hostname, Tailscale identity and machine-id, so the copy cannot collide with the original (give it its own name, run `sudo tailscale up`, give it its own address).
+Neither mode touches `/etc/fstab`, the network config or the user database: the new install's own are right for the new disk, and the old ones are copied to `~/restore-host-reference` for you to read. It refuses to run over a server that already has data (`--force` overrides).
+
+**Scaling out: be clear about what a clone is.** A clone is an independent **copy**, not a second node of the same server. Two copies do not share photos, accounts, watch history or databases, so putting a load balancer in front of them would show different people different data.
+To really scale out, the *state* has to move out of the box first: the Postgres databases onto a shared database server, the photo and file folders onto shared storage (NFS or object storage), Immich and Nextcloud configured for several app servers (shared sessions and cache), and Jellyfin kept as one instance (it keeps its library and watch state locally and is not built to run in parallel). Stateless helpers such as `immich-machine-learning` can already be run on another machine. `restore-server.sh --mode clone` is the way to stamp out those new app machines with the right software and settings, once the shared pieces exist. Today it is also a way to run a **test copy** or a **warm spare**.
+
+**Tested on a VM** against a fake USB drive, **including a full disaster drill**: I recorded a checksum, owner and mode for all 28,848 files plus a marker row in both databases, moved the entire server state aside (a dead SSD), and rebuilt it from the backup and the password alone. All 13 containers came back healthy; every photo, video, Nextcloud file (owner `33:33` kept) and env file was byte-identical (only Immich's own marker files and Jellyfin's logs and task state differ, because the apps ran again), both markers and all 86 and 140 tables were back, and `scripts/drift.sh` reported no drift. Clone mode left out all machine identity. The drill found four bugs a normal backup test would never have caught (restic cannot set the owner of `/home` itself; Nextcloud's dump needs a database role that dumps leave out; the units mount cache folders the backup skips; and my first list of `/etc` files to restore was far too broad). Earlier tests: the first backup in 10 s and a second in 6 s, a restore with matching checksums and the original owners (`33:33`), the Immich database replaced from a dump
 (a table added after the snapshot disappeared; Immich healthy in 46 s), and every failure planted on purpose was caught: drive unplugged (backup refuses, nothing written to the SSD),
 a live file changed behind the backup's back, a stored pack damaged, a stopped timer and a stale backup.
 

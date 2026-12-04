@@ -17,7 +17,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 11
 | Grafana (dashboards live in `grafana.db`) | `~/homelab/monitoring/grafana` | nice to keep |
 | Prometheus data (30 day retention) | `~/homelab/monitoring/prometheus/data` | no |
 | Secrets | `~/homeserver/appdata/**/*.env` | **yes, keep a copy in a password manager** |
-| Backup drive (restic repository, `/mnt/backup/restic`) and its password (`~/homeserver/appdata/backup/restic-password`) | the USB drive | **the password: keep a copy in a password manager. Without it the backup cannot be read** |
+| Backup drive (restic repository, `/mnt/backup/restic`; the whole server, about 200 GB) and its password (`~/homeserver/appdata/backup/restic-password`) | the USB drive | **the password: keep a copy in a password manager. Without it the backup cannot be read** |
 
 ## Rebuild from a bare Ubuntu LTS install
 
@@ -27,7 +27,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 11
    (Intel: `intel-media-va-driver`; AMD: `mesa-va-drivers`; NVIDIA: see `docs/HARDWARE_ACCELERATION.md`).
 2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
-4. **Data.** Plug in the backup drive, mount it (`sudo mount /dev/disk/by-label/hs-backup /mnt/backup`), put the saved password in `~/homeserver/appdata/backup/restic-password` (mode 600), install `restic`, then `restore.sh`/`restic restore` into a scratch folder and copy back with `podman unshare cp -a` (see `README.md` Backups). Or start empty.
+4. **Data.** With a backup: skip steps 5 to 9 and use `backup/restore-server.sh` (README, Backups: "Rebuild the whole server"). It does packages, data, settings, databases and services in one go and was drilled on a VM. Plug in the backup drive, save the backup password from your password manager as `~/homeserver/appdata/backup/restic-password` (mode 600), and run `restore-server.sh --mode disaster` (plan) then `--apply`. Without a backup: start empty and continue with step 5.
 5. **Secrets.** Run `scripts/setup-secrets.sh` on the server (or let `scripts/deploy.sh --apply` offer it): it asks for each password or generates one and shows it once, writes the files below with mode 600, and never overwrites an existing one. Restoring from a backup? Restore the old env files instead: the databases keep the passwords they were created with. The files are:
    - `env/immich-server.env.example` -> `~/homeserver/appdata/immich/server.env`
    - `env/immich-postgres.env.example` -> `~/homeserver/appdata/immich/postgres.env`

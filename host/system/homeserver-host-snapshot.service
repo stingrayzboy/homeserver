@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly snapshot of /etc and other root-only files for the backup
+
+[Service]
+Type=oneshot
+# YOUR_USER is replaced by scripts/setup-backup.sh with your user name
+ExecStart=/usr/local/sbin/homeserver-host-snapshot YOUR_USER
+Nice=19
+IOSchedulingClass=idle

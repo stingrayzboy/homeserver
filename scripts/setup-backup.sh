@@ -12,7 +12,8 @@
 #      makes one ext4 partition, mounts it by UUID at /mnt/backup (fstab, "nofail": a missing drive never blocks boot)
 #   2. installs restic
 #   3. makes the backup's encryption password (typed or generated, shown once) and starts the encrypted repository
-#   4. installs the backup, restore and verify scripts and the nightly (03:30) and weekly (Sunday 05:30) timers
+#   4. installs the backup, restore, verify and restore-server scripts, the nightly (03:30) and weekly (Sunday 05:30) timers, and the
+#      root-level snapshot of /etc and friends (03:15)
 # It is safe to run again: a drive already set up, a password that exists and a repository that exists are left alone.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
@@ -120,7 +121,13 @@ else restic init >/dev/null && say "Created the encrypted repository at $RESTIC_
 # ---------------------------------------------------------------- 4. scripts and timers
 rule; say "4. Scripts and timers"; rule
 install -d "$HOME/homelab/backup" "$HOME/.config/systemd/user" "$HOME/homelab/monitoring/textfile"
-for f in backup restore verify; do install -m 755 "$root/backup/$f.sh" "$HOME/homelab/backup/$f.sh"; done
+for f in backup restore verify restore-server; do install -m 755 "$root/backup/$f.sh" "$HOME/homelab/backup/$f.sh"; done
+# the root-level half: a nightly snapshot of /etc and other files only root can read. The script is installed root-owned: a file you can edit must never run as root.
+sudo install -m 755 -o root -g root "$root/backup/host-snapshot.sh" /usr/local/sbin/homeserver-host-snapshot
+for f in homeserver-host-snapshot.service homeserver-host-snapshot.timer; do
+  sed "s/YOUR_USER/$(id -un)/g" "$root/host/system/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null; done
+sudo systemctl daemon-reload; sudo systemctl enable --now homeserver-host-snapshot.timer >/dev/null 2>&1
+sudo systemctl start homeserver-host-snapshot.service && say "Host snapshot written to ~/backup-host ($(du -sh "$HOME/backup-host" | cut -f1))."
 for f in homeserver-backup.service homeserver-backup.timer homeserver-backup-verify.service homeserver-backup-verify.timer; do
   install -m 644 "$root/systemd-user/$f" "$HOME/.config/systemd/user/$f"; done
 systemctl --user daemon-reload; systemctl --user enable --now homeserver-backup.timer homeserver-backup-verify.timer >/dev/null 2>&1

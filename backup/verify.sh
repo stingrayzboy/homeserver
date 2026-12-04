@@ -49,7 +49,7 @@ done
 dumps_ok=$n; log "$n dump(s) restored and complete"
 
 log "restoring and comparing up to $SAMPLE random files"
-res=$(podman unshare python3 - "$tmp/files" "$SAMPLE" "$HS/data" "$HS/media/homevideos" <<'PY'
+res=$(podman unshare python3 - "$tmp/files" "$SAMPLE" "$HS/data" "$HS/media" "$HS/shared" <<'PY'
 import json, os, random, re, subprocess, sys, datetime
 def ts(t): return datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d*", r"\1", t).replace("Z", "+00:00")).timestamp()
 target, sample, roots = sys.argv[1], int(sys.argv[2]), sys.argv[3:]

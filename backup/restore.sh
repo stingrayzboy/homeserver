@@ -5,8 +5,9 @@
 #   restore.sh get  <snapshot|latest> <folder> [path-in-backup ...]
 #                                                    restore into a NEW or EMPTY folder (then copy back what you need)
 #   restore.sh db   <immich|nextcloud> [snapshot]    fetch a database dump into ~/restore-<time>/ and print what to run
-#   restore.sh db   <immich|nextcloud> [snapshot] --load
-#                                                    REPLACE the live database with that dump (asks you to type a confirmation)
+#   restore.sh db   <immich|nextcloud> [snapshot] --load [--yes]
+#                                                    REPLACE the live database with that dump (asks you to type a confirmation;
+#                                                    --yes skips the question: only restore-server.sh uses it, on a server that has no data yet)
 set -euo pipefail
 MOUNT="${BACKUP_MOUNT:-/mnt/backup}"
 export RESTIC_REPOSITORY="$MOUNT/restic"
@@ -17,9 +18,9 @@ mountpoint -q "$MOUNT" && [ -f "$MOUNT/.homeserver-backup" ] || { echo "The back
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   list) restic snapshots ;;
-  ls)   [ $# -ge 1 ] || { sed -n 2,12p "$0"; exit 2; }; snap="$1"; shift; podman unshare restic ls -l "$snap" "$@" ;;
+  ls)   [ $# -ge 1 ] || { sed -n 2,14p "$0"; exit 2; }; snap="$1"; shift; podman unshare restic ls -l "$snap" "$@" ;;
   get)
-    [ $# -ge 2 ] || { sed -n 2,12p "$0"; exit 2; }
+    [ $# -ge 2 ] || { sed -n 2,14p "$0"; exit 2; }
     snap="$1"; dest="$2"; shift 2
     case "$(realpath -m "$dest")/" in "$(realpath -m "$HS")"/*|"$MOUNT"/*) echo "Choose a scratch folder outside $HS and $MOUNT, then copy files back yourself." >&2; exit 1 ;; esac
     if [ -e "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then echo "$dest is not empty; use a new or empty folder." >&2; exit 1; fi
@@ -28,11 +29,12 @@ case "$cmd" in
     echo "Restored into $dest (full original paths are kept under it). Copy back only what you need, e.g.:"
     echo "  podman unshare cp -a $dest$HS/data/<path> $HS/data/<path>   (podman unshare keeps the original owner)" ;;
   db)
-    name="${1:-}"; [ $# -gt 0 ] && shift; snap=latest; load=0
-    for a in "$@"; do if [ "$a" = --load ]; then load=1; else snap="$a"; fi; done
-    case "$name" in immich) ctr=immich-database; svc=immich-server ;; nextcloud) ctr=nextcloud-database; svc=nextcloud ;; *) sed -n 2,12p "$0"; exit 2 ;; esac
+    name="${1:-}"; [ $# -gt 0 ] && shift; snap=latest; load=0; yes=0
+    for a in "$@"; do case "$a" in --load) load=1 ;; --yes) yes=1 ;; *) snap="$a" ;; esac; done
+    case "$name" in immich) ctr=immich-database; svc=immich-server ;; nextcloud) ctr=nextcloud-database; svc=nextcloud ;; *) sed -n 2,14p "$0"; exit 2 ;; esac
     out="$HOME/restore-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$out"
-    podman unshare restic restore "$snap" --target "$out" --include "$DUMPS/$name.sql.gz" >/dev/null
+    podman unshare restic restore "$snap" --target "$out" --include "$DUMPS/$name.sql.gz" --include "$DUMPS/$name-roles.sql.gz" >/dev/null
+    roles="$out$DUMPS/$name-roles.sql.gz"
     dump="$out$DUMPS/$name.sql.gz"; [ -s "$dump" ] || { echo "No $name dump in snapshot $snap." >&2; exit 1; }
     gzip -t "$dump" && gzip -dc "$dump" | tail -c 400 | grep -q 'dump complete' || { echo "That dump is damaged or incomplete." >&2; exit 1; }
     echo "Dump restored and checked: $dump"
@@ -40,11 +42,15 @@ case "$cmd" in
       echo "Nothing was changed. To REPLACE the live $name database with it:  $0 db $name $snap --load"; exit 0
     fi
     echo "This STOPS $svc, DELETES the live $name database and loads the dump above. Everything written since that snapshot is lost."
-    read -r -p "Type  REPLACE $name  to go on: " ans; [ "$ans" = "REPLACE $name" ] || { echo "Cancelled."; exit 1; }
+    if [ "$yes" = 0 ]; then read -r -p "Type  REPLACE $name  to go on: " ans; [ "$ans" = "REPLACE $name" ] || { echo "Cancelled."; exit 1; }; fi
     systemctl --user stop "$svc.service"
+    # database users first (a dump says "OWNER TO <role>"); "already exists" for the built-in user is expected
+    if [ -s "$roles" ]; then
+      gzip -dc "$roles" | podman exec -i "$ctr" sh -c 'psql -U "$POSTGRES_USER" -d postgres -q' 2>&1 | grep -v 'already exists' || true
+    else echo "(this snapshot has no roles dump: an older backup. Loading the database alone; Nextcloud may need its oc_admin role created.)"; fi
     podman exec "$ctr" sh -c 'psql -U "$POSTGRES_USER" -d postgres -q -c "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""'
     gzip -dc "$dump" | podman exec -i "$ctr" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1 >/dev/null'
     systemctl --user start "$svc.service"
     echo "Loaded. $svc is starting: check 'podman ps' in a minute." ;;
-  *) sed -n 2,12p "$0"; exit 2 ;;
+  *) sed -n 2,14p "$0"; exit 2 ;;
 esac

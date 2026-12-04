@@ -10,7 +10,7 @@
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
 #   6. Grafana                 the Performance and Logs dashboards against monitoring/grafana/dashboards, and the two data sources
-#   7. Backup                  timers running, drive mounted, password file private, last good backup under 36 h, last restore test passed
+#   7. Backup                  timers running, drive mounted, password file private, snapshot of /etc fresh, last good backup under 36 h, last restore test passed
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
 # Any differing text is shown with secret-looking values masked.
 set -euo pipefail
@@ -48,6 +48,7 @@ monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/
 backup/backup.sh|homelab/backup/backup.sh|
 backup/restore.sh|homelab/backup/restore.sh|
 backup/verify.sh|homelab/backup/verify.sh|
+backup/restore-server.sh|homelab/backup/restore-server.sh|
 systemd-user/homeserver-backup.service|.config/systemd/user/homeserver-backup.service|
 systemd-user/homeserver-backup.timer|.config/systemd/user/homeserver-backup.timer|
 systemd-user/homeserver-backup-verify.service|.config/systemd/user/homeserver-backup-verify.service|
@@ -70,7 +71,7 @@ done <<< "$manifest"
 
 # ---- 3 to 6: checks that need to run on the server ----------------------------------------------------------------
 rdir=$(ssh "$HOST" 'mktemp -d')
-scp -q host/system/smartctl-exporter.container monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$HOST:$rdir/"
+scp -q backup/host-snapshot.sh host/system/smartctl-exporter.container monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$HOST:$rdir/"
 cat > "$tmp/remote.sh" <<'REMOTE'
 #!/usr/bin/env bash
 # Runs on the server. Prints "OK|text", "BAD|text", "SKIP|text" or "HEAD|text". Never prints a secret.
@@ -132,6 +133,9 @@ if [ ! -x ~/homelab/backup/backup.sh ]; then echo "BAD|the backup is not set up:
   for t in homeserver-backup.timer homeserver-backup-verify.timer; do
     if systemctl --user is-active --quiet $t; then echo "OK|$t is active"; else echo "BAD|$t is not active"; fi; done
   if mountpoint -q /mnt/backup && [ -f /mnt/backup/.homeserver-backup ]; then echo "OK|the backup drive is mounted ($(df -h --output=avail /mnt/backup | tail -1 | tr -d ' ') free)"; else echo "BAD|the backup drive is not mounted at /mnt/backup"; fi
+  if systemctl is-active --quiet homeserver-host-snapshot.timer; then echo "OK|homeserver-host-snapshot.timer (root: /etc and friends) is active"; else echo "BAD|homeserver-host-snapshot.timer is not active"; fi
+  if [ -r /usr/local/sbin/homeserver-host-snapshot ] && cmp -s /usr/local/sbin/homeserver-host-snapshot "$rd/host-snapshot.sh"; then echo "OK|the root snapshot script matches git"; else echo "BAD|/usr/local/sbin/homeserver-host-snapshot is missing or differs from backup/host-snapshot.sh"; fi
+  if [ -r ~/backup-host/STAMP ]; then hs=$(( $(date +%s) - $(cat ~/backup-host/STAMP) )); if [ "$hs" -gt 129600 ]; then echo "BAD|the snapshot of /etc is $((hs/3600)) hours old"; else echo "OK|snapshot of /etc taken $((hs/3600)) hours ago"; fi; else echo "BAD|no snapshot of /etc yet (~/backup-host/STAMP)"; fi
   pwf=~/homeserver/appdata/backup/restic-password
   if [ -s "$pwf" ] && [ "$(stat -c %a "$pwf")" = 600 ]; then echo "OK|the backup password file exists, mode 600"; else echo "BAD|the backup password file is missing or not mode 600"; fi
   ls=$(cat ~/homelab/backup/state/last_success 2>/dev/null || cat ~/homelab/backup/last_success 2>/dev/null || echo 0); age=$(( $(date +%s) - ls ))

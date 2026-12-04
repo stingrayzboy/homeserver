@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly snapshot of /etc and other root-only files
+
+[Timer]
+# 15 minutes before the backup (03:30), which then picks the snapshot up
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
