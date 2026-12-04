@@ -15,15 +15,27 @@ DEST_Q='.config/containers/systemd'
 DEST_T='.config/systemd/user/podman-auto-update.timer.d'
 RSYNC_Q=(--checksum --delete --exclude='*.d/' --exclude='*.d')
 
+# The units to deploy: everything in quadlet/ plus the optional ones you switched on in optional/enabled (a local file, not committed:
+# one name per line, for example "webtop"). Nothing optional is ever deployed unless you list it.
+units=$(mktemp -d); trap 'rm -rf "$units"' EXIT
+cp -a quadlet/. "$units/"
+if [ -f optional/enabled ]; then
+  while read -r n _; do
+    case "$n" in ''|'#'*) continue ;; esac
+    [ -f "optional/$n.container" ] || { echo "optional/enabled lists '$n' but optional/$n.container does not exist" >&2; exit 1; }
+    cp "optional/$n.container" "$units/"; echo "(optional service switched on: $n)"
+  done < optional/enabled
+fi
+
 echo "== changes (rsync dry run) =="
-changes=$(rsync -ain "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | grep -v -e '^\.' -e 'created directory' -e '^cd+++' || true)
+changes=$(rsync -ain "${RSYNC_Q[@]}" "$units/" "$HOST:$DEST_Q/" | grep -v -e '^\.' -e 'created directory' -e '^cd+++' || true)
 [ -n "$changes" ] && echo "$changes" || echo "(quadlet: no changes)"
 rsync -ain --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/" | grep -v '^\.' || echo "(timer: no changes)"
 
 [ "${1:-}" = "--apply" ] || { echo; echo "Dry run only. Re-run with --apply."; exit 0; }
 
 # Every env file the units reference must exist on the server before they restart.
-need=$(grep -h '^EnvironmentFile=' quadlet/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u)
+need=$(grep -h '^EnvironmentFile=' "$units"/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u)
 missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
 if [ -n "$missing" ]; then
   echo "These secret files do not exist on the server yet:"; echo "$missing" | sed 's/^/  ~\//'
@@ -32,10 +44,11 @@ if [ -n "$missing" ]; then
   # Without one (an agent, CI) they are generated and NOT printed; the script says where to read them.
   rdir=$(ssh "$HOST" 'mktemp -d')
   scp -q scripts/setup-secrets.sh env/*.example "$HOST:$rdir/"
+  wt=""; [ -f "$units/webtop.container" ] && wt="--webtop"
   if [ -t 0 ] && [ -t 1 ]; then
-    ssh -t "$HOST" "bash $rdir/setup-secrets.sh --templates $rdir"
+    ssh -t "$HOST" "bash $rdir/setup-secrets.sh $wt --templates $rdir"
   else
-    ssh "$HOST" "bash $rdir/setup-secrets.sh --generate --templates $rdir"
+    ssh "$HOST" "bash $rdir/setup-secrets.sh --generate $wt --templates $rdir"
   fi
   ssh "$HOST" "rm -rf $rdir"
   missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')
@@ -46,7 +59,7 @@ fi
 backup=".config/containers/systemd.bak-$(date +%Y%m%d-%H%M%S)"
 ssh "$HOST" "cp -a $DEST_Q $backup && echo 'backup: ~/$backup'"
 
-changed=$(rsync -ai "${RSYNC_Q[@]}" quadlet/ "$HOST:$DEST_Q/" | awk '/^[<>c]f/ {print $2}')
+changed=$(rsync -ai "${RSYNC_Q[@]}" "$units/" "$HOST:$DEST_Q/" | awk '/^[<>c]f/ {print $2}')
 ssh "$HOST" "mkdir -p $DEST_T"
 rsync -a --checksum systemd-user/podman-auto-update.timer.d/ "$HOST:$DEST_T/"
 ssh "$HOST" 'systemctl --user daemon-reload'
@@ -58,7 +71,7 @@ for f in $changed; do [[ $f == *.container ]] && units="$units ${f%.container}.s
 # Pull the images first, so a registry outage cannot stop a service from coming back.
 for f in $changed; do
   [[ $f == *.container ]] || continue
-  img=$(grep -h '^Image=' "quadlet/$f" | head -1 | sed 's/^Image=//')
+  img=$(grep -h '^Image=' "$units/$f" | head -1 | sed 's/^Image=//')
   echo "pre-pull: $img"; ssh "$HOST" "podman image exists '$img' || podman pull -q '$img' >/dev/null"
 done
 

@@ -1,0 +1,52 @@
+[Unit]
+Description=Browser desktop (Webtop: an XFCE desktop in a container, shown in the browser)
+Wants=network-online.target
+After=network-online.target
+
+# OPTIONAL. Copy this file into quadlet/ to turn it on (cp optional/webtop.container quadlet/), then scripts/deploy.sh --apply.
+# A full Linux desktop in your browser, with mouse and keyboard, like a remote-desktop app. It is a SEPARATE desktop inside a container (a
+# browser, a terminal, a file manager), not the server's own screen: the server has no desktop installed, and this keeps it that way.
+# Open https://<server-ip>:3010 and sign in with the user name and password from webtop.env (a self-signed certificate: accept the warning once).
+# It has internet and LAN access, and anyone who gets in can use it, so keep 3010 on your LAN and Tailscale (ufw), never on the router.
+
+[Container]
+# linuxserver/webtop, Ubuntu + XFCE (KasmVNC). Pinned by tag and digest like every other image here.
+Image=ghcr.io/linuxserver/webtop:ubuntu-xfce@sha256:4718e6027d91fe589f92e07794e7f9693426a6c42f8d65eaf5c742e32d231e0b
+ContainerName=webtop
+
+# 3001 inside is the HTTPS desktop. 3010 outside, because 3000 is Grafana's.
+PublishPort=3010:3001
+
+# The desktop's own settings and home folder.
+Volume=%h/homeserver/appdata/webtop/config:/config:Z
+# Your media and shared folders, READ-ONLY, so the desktop can look at them (open /media or /shared in the file manager) but not change them.
+# Remove ":ro" on a line to let it write: files there are owned by your user, so also make the folder writable for the container's user (uid 1000).
+Volume=%h/homeserver/media:/media:ro
+Volume=%h/homeserver/shared:/shared:ro
+
+EnvironmentFile=%h/homeserver/appdata/webtop/webtop.env
+Environment=PUID=1000
+Environment=PGID=1000
+Environment=TZ=Etc/UTC
+Environment="TITLE=Home Server"
+
+# Browsers need a large shared-memory area to avoid crashing.
+ShmSize=1g
+# This container only (not the server): at most 2 cores and 2 GB, so a runaway browser tab cannot take the machine with it.
+PodmanArgs=--cpus=2 --memory=2g --memory-swap=2g
+
+# 200 = the desktop answers, 401 = it is up and asking for the login.
+HealthCmd=curl -sk -I https://localhost:3001/ | head -1 | grep -qE " (200|401) "
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=180s
+
+[Service]
+Restart=always
+RestartSec=5
+# The first start downloads about 3 GB.
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

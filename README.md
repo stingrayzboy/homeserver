@@ -461,6 +461,25 @@ systemctl --user enable --now podman.socket                                     
 Open `https://<server-ip>:9091` (a self-signed certificate: accept the browser warning once). **Treat it like SSH:** it can run commands as root for a user with sudo, so keep the port on your LAN and Tailscale (never forward it on the router) and use a strong password.
 Your services are Quadlet units that restart themselves: stop or start them from Cockpit's **Services** page (switch to "User" services), not from the Podman page, or systemd will start them again.
 
+## 🖱️ A desktop in your browser (optional)
+
+A full Linux desktop (XFCE, with a web browser, a terminal and a file manager) that you use from any browser with mouse and keyboard, much like a remote-desktop app. It is **a separate desktop running in a container** (linuxserver's Webtop), not the server's own screen: the server stays a headless server with no desktop installed, and this one can be removed with one command.
+It is **off by default**. Switch it on for your installation:
+
+```bash
+echo webtop >> optional/enabled        # a local file, not committed: it lists the optional services you want
+HOMESERVER=<user>@<server-ip> scripts/deploy.sh --apply
+```
+
+`deploy.sh` then asks for the desktop's password (type one, or press Enter and a strong random one is generated and shown once), pulls the image (about 3 GB the first time) and starts it. Open the firewall for your LAN and Tailscale only, then browse to `https://<server-ip>:3010` (self-signed certificate: accept the warning once) and sign in as `admin`:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 3010 proto tcp comment webtop     # use your own LAN range
+sudo ufw allow in on tailscale0 to any port 3010 proto tcp comment webtop
+```
+
+It sees your media and `shared` folders **read-only** (open `/media` or `/shared` in the file manager). The container is limited to 2 cores and 2 GB, so a runaway browser tab cannot take the server with it. **It has internet and LAN access and anyone who gets in can use it:** a strong password, and never forward 3010 on your router. To remove it: delete the line from `optional/enabled`, run `deploy.sh --apply`, and `rm -r ~/homeserver/appdata/webtop`.
+
 ## 🛟 Backups: do this before you trust it
 
 > **Status on my own server: removed again (4 December).** The first backup shut the machine down twice (its hardware thermal protection cut the power: the small CPU was allowed to burst far above what the case can cool). Everything below is **tested on a VM, including a full rebuild**, and stays here for you; I will try again after fixing the cooling. I chose not to cap the CPU on my server; if yours is a small mini PC and you want a safety margin, `host/system/homeserver-cpu-cap.service` does it (turbo off, lower power limits).

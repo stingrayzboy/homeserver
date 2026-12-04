@@ -4,6 +4,7 @@
 #   scripts/setup-secrets.sh                 ask for each secret; press Enter to have a strong random one generated and shown to you
 #   scripts/setup-secrets.sh --generate      ask nothing: generate everything (also what happens when no person is at the keyboard)
 #   scripts/setup-secrets.sh --generate --print     the same, and show the generated passwords on screen
+#   scripts/setup-secrets.sh --webtop                also the login for the optional browser desktop (optional/webtop.container)
 #   options:  --templates DIR   where the *.env.example files are   (default: ../env next to this script, or next to it)
 #             --target DIR      where the env files go              (default: ~/homeserver/appdata)
 #             --address IP      the address you use to reach Nextcloud (default: this machine's first address)
@@ -18,11 +19,12 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-templates=""; target="$HOME/homeserver/appdata"; address=""; generate=0; print=0
+templates=""; target="$HOME/homeserver/appdata"; address=""; generate=0; print=0; webtop=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --generate) generate=1 ;;
     --print) print=1 ;;
+    --webtop) webtop=1 ;;
     --templates) templates="$2"; shift ;;
     --target) target="$2"; shift ;;
     --address) address="$2"; shift ;;
@@ -32,7 +34,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$templates" ] || { if [ -d "$here/../env" ]; then templates="$here/../env"; else templates="$here"; fi; }
-for f in grafana immich-server immich-postgres nextcloud-server nextcloud-postgres; do
+wanted_templates="grafana immich-server immich-postgres nextcloud-server nextcloud-postgres"; [ "$webtop" = 1 ] && wanted_templates="$wanted_templates webtop"
+for f in $wanted_templates; do
   [ -r "$templates/$f.env.example" ] || { echo "Cannot find $templates/$f.env.example" >&2; exit 1; }
 done
 
@@ -94,14 +97,14 @@ mk() { # mk TEMPLATE TARGETFILE
 
 IS="$target/immich/server.env";  IP="$target/immich/postgres.env"
 NS="$target/nextcloud/server.env"; NP="$target/nextcloud/postgres.env"
-GR="$target/grafana/grafana.env"
+GR="$target/grafana/grafana.env"; WT="$target/webtop/webtop.env"
 
-st_immich=$(group_state "$IS" "$IP"); st_nc=$(group_state "$NS" "$NP"); st_gr=$(group_state "$GR")
+st_immich=$(group_state "$IS" "$IP"); st_nc=$(group_state "$NS" "$NP"); st_gr=$(group_state "$GR"); st_wt=complete; [ "$webtop" = 1 ] && st_wt=$(group_state "$WT")
 
-if [ "$st_immich" = complete ] && [ "$st_nc" = complete ] && [ "$st_gr" = complete ]; then
+if [ "$st_immich" = complete ] && [ "$st_nc" = complete ] && [ "$st_gr" = complete ] && [ "$st_wt" = complete ]; then
   say "All env files already exist and are filled in. Nothing to do. (Existing files are never overwritten.)"; exit 0
 fi
-for pair in "Immich:$st_immich" "Nextcloud:$st_nc" "Grafana:$st_gr"; do
+for pair in "Immich:$st_immich" "Nextcloud:$st_nc" "Grafana:$st_gr" "Webtop:$st_wt"; do
   if [ "${pair#*:}" = partial ]; then
     say "The ${pair%%:*} env files are only partly there (or still contain CHANGE_ME). I will not guess: fix them by hand (see env/*.example) or delete them and run this again." >&2; exit 1
   fi
@@ -147,10 +150,14 @@ if [ "$st_gr" = absent ]; then
   ask "Grafana (dashboards) admin password (user name: admin)"; pw="$answer"; record "Grafana admin login (user: admin)" "$GR"
   mk grafana "$GR"; set_kv "$GR" GF_SECURITY_ADMIN_PASSWORD "$pw"
 fi
+if [ "$st_wt" = absent ]; then
+  ask "Browser desktop (Webtop) password (user name: admin)"; pw="$answer"; record "Browser desktop login (user: admin)" "$WT"
+  mk webtop "$WT"; set_kv "$WT" PASSWORD "$pw"
+fi
 
 # --- check what we wrote -------------------------------------------------------------------------------
 bad=0
-for f in "$IS" "$IP" "$NS" "$NP" "$GR"; do
+for f in "$IS" "$IP" "$NS" "$NP" "$GR" "$WT"; do
   [ -s "$f" ] || continue
   grep -q CHANGE_ME "$f" && { say "PROBLEM: $f still contains CHANGE_ME" >&2; bad=1; }
   m=$(ls -l "$f" | cut -c1-10); [ "$m" = "-rw-------" ] || { say "PROBLEM: $f is not private ($m)" >&2; bad=1; }

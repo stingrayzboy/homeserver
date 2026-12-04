@@ -28,12 +28,15 @@ sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' 
 
 # ---- 1. container units -------------------------------------------------------------------------------------------
 head1 "1. Container units (quadlet/)"
+# the wanted units: quadlet/ plus the optional ones you switched on in optional/enabled (same rule as deploy.sh)
+mkdir -p "$tmp/want"; cp -a quadlet/. "$tmp/want/"
+if [ -f optional/enabled ]; then while read -r n _; do case "$n" in ''|'#'*) continue ;; esac; [ -f "optional/$n.container" ] && cp "optional/$n.container" "$tmp/want/"; done < optional/enabled; fi
 rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
 # Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards once.
-diff -ru quadlet "$tmp/quadlet" > "$tmp/diff.raw" || true
+diff -ru "$tmp/want" "$tmp/quadlet" > "$tmp/diff.raw" || true
 if [ -s "$tmp/diff.raw" ]; then
   bad "the server's units differ from git (lines marked + exist only on the server)"; mask < "$tmp/diff.raw" | head -60 | sed 's/^/      /'
-else ok "all $(ls quadlet | wc -l | tr -d ' ') unit files match"; fi
+else ok "all $(ls "$tmp/want" | wc -l | tr -d ' ') unit files match"; fi
 
 # ---- 2. files copied by hand --------------------------------------------------------------------------------------
 head1 "2. Files copied by hand"
