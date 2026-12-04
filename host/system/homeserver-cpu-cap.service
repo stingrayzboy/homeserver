@@ -1,0 +1,17 @@
+[Unit]
+Description=Keep the CPU inside what this small case can cool (no turbo, lower power limits)
+# The i5-8500T is a 35 W part but this machine's firmware lets it burst to 92 W. In an HP EliteDesk Mini that spikes the core to its 100 C
+# limit within seconds and the hardware thermal protection cuts the power (the power light then flashes red 4 times). Without turbo it stays at
+# its 2.1 GHz base speed. Each line starts with "-" so a machine without these controls (AMD, a VM, locked firmware) is not an error.
+After=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/bin/sh -c 'echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo'
+ExecStart=-/bin/sh -c 'echo 30000000 > /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw'
+ExecStart=-/bin/sh -c 'echo 45000000 > /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw'
+ExecStop=-/bin/sh -c 'echo 0 > /sys/devices/system/cpu/intel_pstate/no_turbo'
+
+[Install]
+WantedBy=multi-user.target

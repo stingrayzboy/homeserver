@@ -42,7 +42,8 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 10
    some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.
 9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk by its permanent name from `ls /dev/disk/by-id/`, never `sda`), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Its image is pinned by tag and digest in the repo (v0.15.0). Replace `YOUR_DISK` in both `/etc/smartd.conf` and the exporter unit with `sed` (three places).
 10. **Backup (optional, recommended):** skip it and nothing else changes. With a USB drive attached, run `scripts/setup-backup.sh` **yourself, at the keyboard** (it asks for sudo and erases the drive only after you type a confirmation). Then `systemctl --user start --no-block homeserver-backup.service` for the first run, and `scripts/drift.sh` should show section 7 green.
-11. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
+11. **CPU cap (recommended on a small mini PC):** `sudo install -m 644 host/system/homeserver-cpu-cap.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now homeserver-cpu-cap`. It turns turbo off and lowers the power limits so the CPU cannot spike past what a small case can cool. Mine shut itself off twice under a backup until this was in place (see the wiki, Backups).
+12. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
    Nextcloud on :8081, Grafana on :3000.
 
 ## Updating an image

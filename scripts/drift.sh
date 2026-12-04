@@ -115,6 +115,11 @@ if [ -r /etc/smartd.conf ] && grep -qE '^/dev/' /etc/smartd.conf && ! systemd-de
   if grep -qE '^/dev/(sd|nvme)[a-z0-9]*[ ]' /etc/smartd.conf && [ "$(ls /sys/block | grep -c '^sd')" -gt 1 ]; then echo "BAD|/etc/smartd.conf names a disk by letter: use /dev/disk/by-id/"; fi
   if systemctl is-active --quiet smartmontools 2>/dev/null || systemctl is-active --quiet smartd 2>/dev/null; then echo "OK|smartd is running"; else echo "BAD|smartd is not running (SMART health alerts are off): systemctl status smartmontools"; fi
 fi
+if [ -e /etc/systemd/system/homeserver-cpu-cap.service ]; then
+  if systemctl is-active --quiet homeserver-cpu-cap.service && [ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null)" = 1 ]; then echo "OK|the CPU cap is active (turbo off, short-term limit $(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0)/1000000 )) W)"; else echo "BAD|homeserver-cpu-cap is installed but not in effect"; fi
+elif [ "$(grep -c . /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null)" = 1 ] && [ "$(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw 2>/dev/null || echo 0) / 1000000 ))" -gt 60 ]; then
+  echo "SKIP|no CPU cap: this CPU may burst to $(( $(cat /sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw)/1000000 )) W, more than a small case can cool (optional: host/system/homeserver-cpu-cap.service)"
+fi
 echo "HEAD|6. Grafana"
 if ! curl -fs -m5 http://127.0.0.1:3000/api/health >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:3000"; else
 RD="$rd" python3 - <<'PY'
