@@ -125,7 +125,7 @@ for f in backup restore verify restore-server; do install -m 755 "$root/backup/$
 # the root-level half: a nightly snapshot of /etc and other files only root can read. The script is installed root-owned: a file you can edit must never run as root.
 sudo install -m 755 -o root -g root "$root/backup/host-snapshot.sh" /usr/local/sbin/homeserver-host-snapshot
 for f in homeserver-host-snapshot.service homeserver-host-snapshot.timer; do
-  sed "s/YOUR_USER/$(id -un)/g" "$root/host/system/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null; done
+  t=$(mktemp); sed "s/YOUR_USER/$(id -un)/g" "$root/host/system/$f" > "$t"; sudo install -m 644 -o root -g root "$t" "/etc/systemd/system/$f"; rm -f "$t"; done
 sudo systemctl daemon-reload; sudo systemctl enable --now homeserver-host-snapshot.timer >/dev/null 2>&1
 sudo systemctl start homeserver-host-snapshot.service && say "Host snapshot written to ~/backup-host ($(du -sh "$HOME/backup-host" | cut -f1))."
 for f in homeserver-backup.service homeserver-backup.timer homeserver-backup-verify.service homeserver-backup-verify.timer; do
