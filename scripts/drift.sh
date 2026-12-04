@@ -3,13 +3,14 @@
 #   export HOMESERVER=<user>@<server-ip>
 #   scripts/drift.sh
 #
-# Checks:
+# Checks (seven groups):
 #   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
 #   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in)
 #   6. Grafana                 the Performance and Logs dashboards against monitoring/grafana/dashboards, and the two data sources
+#   7. Backup                  timers running, drive mounted, password file private, last good backup under 36 h, last restore test passed
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
 # Any differing text is shown with secret-looking values masked.
 set -euo pipefail
@@ -44,6 +45,13 @@ monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/g
 monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml|
 monitoring/grafana/dashboards/performance.json|homelab/monitoring/grafana-provisioning/dashboards/performance.json|
 monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/dashboards/logs.json|
+backup/backup.sh|homelab/backup/backup.sh|
+backup/restore.sh|homelab/backup/restore.sh|
+backup/verify.sh|homelab/backup/verify.sh|
+systemd-user/homeserver-backup.service|.config/systemd/user/homeserver-backup.service|
+systemd-user/homeserver-backup.timer|.config/systemd/user/homeserver-backup.timer|
+systemd-user/homeserver-backup-verify.service|.config/systemd/user/homeserver-backup-verify.service|
+systemd-user/homeserver-backup-verify.timer|.config/systemd/user/homeserver-backup-verify.timer|
 monitoring/gpu-metrics.sh|homelab/monitoring/gpu-metrics.sh|optional
 systemd-user/gpu-metrics.service|.config/systemd/user/gpu-metrics.service|optional
 systemd-user/gpu-metrics.timer|.config/systemd/user/gpu-metrics.timer|optional'
@@ -118,6 +126,21 @@ for t,want in (("prometheus","host.containers.internal:9090"),("loki","loki:3100
     elif want not in ds[t]: print("BAD|%s data source points at %s, expected ...%s"%(t,ds[t],want))
     else: print("OK|%s data source points at %s"%(t,ds[t]))
 PY
+fi
+echo "HEAD|7. Backup (is it actually working?)"
+if [ ! -x ~/homelab/backup/backup.sh ]; then echo "BAD|the backup is not set up: run scripts/setup-backup.sh on the server"; else
+  for t in homeserver-backup.timer homeserver-backup-verify.timer; do
+    if systemctl --user is-active --quiet $t; then echo "OK|$t is active"; else echo "BAD|$t is not active"; fi; done
+  if mountpoint -q /mnt/backup && [ -f /mnt/backup/.homeserver-backup ]; then echo "OK|the backup drive is mounted ($(df -h --output=avail /mnt/backup | tail -1 | tr -d ' ') free)"; else echo "BAD|the backup drive is not mounted at /mnt/backup"; fi
+  pwf=~/homeserver/appdata/backup/restic-password
+  if [ -s "$pwf" ] && [ "$(stat -c %a "$pwf")" = 600 ]; then echo "OK|the backup password file exists, mode 600"; else echo "BAD|the backup password file is missing or not mode 600"; fi
+  ls=$(cat ~/homelab/backup/state/last_success 2>/dev/null || cat ~/homelab/backup/last_success 2>/dev/null || echo 0); age=$(( $(date +%s) - ls ))
+  if [ "$ls" = 0 ]; then echo "BAD|no backup has ever finished OK"; elif [ "$age" -gt 129600 ]; then echo "BAD|the last good backup is $((age/3600)) hours old (it should run nightly)"; else echo "OK|last good backup $((age/3600)) hours ago"; fi
+  vf=~/homelab/monitoring/textfile/backup_verify.prom
+  if [ ! -r "$vf" ]; then echo "SKIP|the weekly restore test has not run yet"; else
+    vs=$(awk '/^homeserver_backup_verify_status /{print $2}' "$vf"); vt=$(awk '/^homeserver_backup_verify_timestamp_seconds /{print $2}' "$vf"); va=$(( $(date +%s) - vt ))
+    if [ "$vs" != 0 ]; then echo "BAD|the last restore test FAILED"; elif [ "$va" -gt 700000 ]; then echo "BAD|the last restore test is $((va/86400)) days old"; else echo "OK|restore test passed $((va/86400)) day(s) ago"; fi
+  fi
 fi
 REMOTE
 scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"

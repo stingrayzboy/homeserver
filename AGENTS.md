@@ -9,7 +9,7 @@ Config and a guide for a home server on a used mini PC: Jellyfin, Immich, Nextcl
 Prometheus and Grafana, run as **rootless Podman containers described by Quadlet files** on Ubuntu
 Server. The repo is the source of truth for the containers. The person's data is **not** in it.
 
-**Be honest about its limits.** There is no scheduled backup yet. The steps have been run on clean VMs (the second time by a fresh agent following only this file and the README), not on every kind of hardware: AMD and NVIDIA paths are untested. Don't tell the user something is tested when it isn't.
+**Be honest about its limits.** The backup is one copy on a USB drive in the same room (no offsite copy), and it only counts once the weekly restore test has passed. The steps have been run on clean VMs (the second time by a fresh agent following only this file and the README), not on every kind of hardware: AMD and NVIDIA paths are untested. Don't tell the user something is tested when it isn't.
 
 ## Ground rules
 
@@ -83,7 +83,7 @@ Do these in order. Don't start a phase until the previous check passes.
 | 6d. Grafana data sources and dashboards | Run `scripts/install-grafana-provisioning.sh` BEFORE Grafana's first start (or restart Grafana after). Data sources and the two dashboards are provisioned from files: do not add them by hand (a hand-made source of the same name is deleted by the file, which is intended). Only dashboard 1860 is imported by hand | `GET /api/datasources` lists `Prometheus` and `Loki` (uids `prometheus`, `loki`); both dashboards report `meta.provisioned=true` |
 | 7. Samba | Copy `host/smb.conf.example`, `smbpasswd -a`, restart `smbd` | `smbclient -L //localhost -U <user>` lists the shares |
 | 8. Disk health | smartd and the exporter from `host/` | `sudo smartctl -H /dev/<disk>` says PASSED; the exporter answers on `127.0.0.1:9633` |
-| 9. Backups | **Not implemented.** Propose a design and ask. | A restore of one file has actually been tried |
+| 9. Backups | `scripts/setup-backup.sh`. **The person runs it, at the keyboard** (`! ssh -t <user>@<ip> 'cd ~/homeserver-config && scripts/setup-backup.sh'`): it asks for sudo, shows what is on the drive and erases it only after they type the confirmation. **Never pass `--erase` for a real device, never run it without them, never print the restic password** (it is shown once to them). After it: `systemctl --user start --no-block homeserver-backup.service`, then watch `journalctl --user -u homeserver-backup -f` | `scripts/drift.sh` section 7 is all green; `~/homelab/backup/verify.sh` prints `verify OK` (it restores real files and compares them) |
 
 ### Validate Quadlet files before installing them (read-only)
 
@@ -151,7 +151,8 @@ These came from running this guide on a clean VM:
   Grafana is 472) can't write to it. `podman unshare chown -R <uid>:<gid> <dir>` fixes it.
 - **Files the containers own are invisible to your user.** `du`, `ls` and plain `restic` get "permission denied", and `du`
   reports **4 KB** for a folder it couldn't open. Measure and back up through `podman unshare`.
-- **A restic warning is not success.** "at least one source file could not be read" means an incomplete backup.
+- **A restic warning is not success.** `backup.sh` already treats it as a failed run (status 2); don't "fix" that. Never test a destructive script against a disk that holds the system, even with a guard in it: test with a loop device (`truncate -s 6G f; losetup -fP f`) on the VM.
+- **Restore through `restore.sh`, into a new folder.** `restore.sh get` refuses a non-empty folder and anything under `~/homeserver`; `db <name> --load` replaces a live database and needs the typed confirmation.
 - **`Network=host` needs a reason.** It shares the machine's whole network. Use it only when the container must see the host's own
   interfaces (node-exporter) or reach a host-loopback service (Prometheus here), and write the reason in the unit. Otherwise publish ports.
   A container on its own network reaches host services through `host.containers.internal`, but **not** ones bound to `127.0.0.1`.

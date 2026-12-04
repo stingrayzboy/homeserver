@@ -288,8 +288,45 @@ P += [
          "How many separate times it happened. Many short events are normal for a small, hot case.", None, thr((None, "green"), (100, "yellow"), (5000, "red")), spark=False, decimals=0),
 ]
 
-# ---- 9. monitoring health ----------------------------------------------------------------------
+# ---- 8b. backup ------------------------------------------------------------------------------
+# Written by backup/backup.sh and backup/verify.sh into node-exporter's textfile folder (see docs/RUNBOOK.md).
+def mapped(panel, mapping):
+    panel["fieldConfig"]["defaults"]["mappings"] = [{"type": "value", "options": {str(k): {"text": t, "color": c, "index": i}
+                                                                                   for i, (k, (t, c)) in enumerate(mapping.items())}}]
+    return panel
+
+
 y = 82
+P.append(row("💾 Backup (USB drive)", y))
+P += [
+    stat("Last good backup", 0, y + 1, 4, 5, [tgt("time() - homeserver_backup_last_success_timestamp_seconds", "age")], "s",
+         "How long ago a backup finished with no problems. It runs nightly at 03:30: green under 26 hours, red after 2 days.", None,
+         thr((None, "green"), (93600, "yellow"), (172800, "red")), spark=False, bg=True, decimals=0),
+    mapped(stat("Last run", 4, y + 1, 4, 5, [tgt("homeserver_backup_last_run_status", "status", True)], "none",
+                "How the most recent run ended. Warnings (unreadable files) count as a failed backup.", None,
+                thr((None, "green"), (1, "red")), spark=False, bg=True, text="value"),
+           {0: ("OK", "green"), 1: ("FAILED", "red"), 2: ("WARNINGS", "red")}),
+    mapped(stat("Restore test", 8, y + 1, 4, 5, [tgt("homeserver_backup_verify_status", "status", True)], "none",
+                "Weekly (Sunday 05:30): checks the stored data, restores the database dumps and a random sample of files, and compares them with the live copies.",
+                None, thr((None, "green"), (1, "red")), spark=False, bg=True, text="value"),
+           {0: ("PASSED", "green"), 1: ("FAILED", "red")}),
+    stat("Restore test age", 12, y + 1, 4, 5, [tgt("time() - homeserver_backup_verify_timestamp_seconds", "age")], "s",
+         "How long ago the restore test last ran. Should never pass 8 days.", None,
+         thr((None, "green"), (691200, "yellow"), (1209600, "red")), spark=False, bg=True, decimals=0),
+    mapped(stat("USB drive", 16, y + 1, 4, 5, [tgt("homeserver_backup_drive_mounted", "mounted", True)], "none",
+                "Is the backup drive plugged in and mounted?", None, thr((None, "red"), (1, "green")), spark=False, bg=True, text="value"),
+           {0: ("MISSING", "red"), 1: ("Connected", "green")}),
+    stat("Free on the drive", 20, y + 1, 4, 5, [tgt("homeserver_backup_drive_free_bytes", "free")], "bytes",
+         "Space left on the backup drive.", None, thr((None, "red"), (53687091200, "yellow"), (107374182400, "green")), spark=False),
+    ts("Backup size and free space", 0, y + 6, 12, 6, [tgt("homeserver_backup_repo_bytes", "backup size"),
+                                                         tgt("homeserver_backup_drive_free_bytes", "free on the drive")], "bytes",
+       "Both lines should move slowly. A sudden jump in backup size means a lot of new data (or something duplicated).", fill=10),
+    ts("How long each backup takes", 12, y + 6, 12, 6, [tgt("homeserver_backup_duration_seconds", "seconds")], "s",
+       "The first backup is slow; later ones only read what changed.", "blue", fill=10),
+]
+
+# ---- 9. monitoring health ----------------------------------------------------------------------
+y = 95
 P.append(row("🩺 Is the monitoring itself OK?", y))
 P += [
     stat("Sources", 0, y + 1, 8, 6, [tgt("up", "{{job}}", True)], "none", "1 = answering.", None, thr((None, "red"), (1, "green")), spark=False,
@@ -302,7 +339,7 @@ P += [
          "- Per-container CPU and memory (no container exporter yet)\n"
          "- Whether Jellyfin, Immich and Nextcloud answer web requests (no endpoint checks)\n"
          "- Alerts: nothing notifies you when a number turns red\n"
-         "- Backup age (no backup running yet)"),
+         "- A second copy away from the house (the USB drive is one copy, in the same building)"),
 ]
 
 dash = {

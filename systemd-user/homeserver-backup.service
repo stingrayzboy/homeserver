@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup to the USB drive
+# No Requires on the mount: backup.sh itself refuses to run unless the right drive is mounted, and says so in the log.
+
+[Service]
+Type=oneshot
+ExecStart=%h/homelab/backup/backup.sh
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=6h

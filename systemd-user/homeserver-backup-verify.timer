@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly restore test of the backup
+
+[Timer]
+# Sunday 05:30: after the night's backup and Jellyfin's 04:00 update
+OnCalendar=Sun *-*-* 05:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -432,7 +432,7 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 - **Image updates are deliberate.** Immich and Nextcloud are pinned to exact versions because they
   change their databases when they upgrade: read the release notes, back up, then change the tag.
   Only Jellyfin updates itself, weekly on Sundays, and rolls back if the new image is not healthy.
-- **Drift:** `scripts/drift.sh` (read-only) tells you if the server no longer matches this repo, in six groups: the container units; the config files,
+- **Drift:** `scripts/drift.sh` (read-only) tells you if the server no longer matches this repo, in seven groups (the last one is whether the backup is actually working): the container units; the config files,
   scripts and timers you copied by hand; whether each container runs the image its unit pins and was restarted after its unit changed; the secret files
   (present, mode 600, filled in: their contents are never read); the root-level SMART unit; and the Grafana dashboards and data sources. It masks secret-looking
   values in any diff and exits 1 on drift. `scripts/deploy.sh` pushes changes from your computer (a dry run unless you pass
@@ -444,54 +444,46 @@ The full guide, with driver packages, the per-vendor drop-ins, the proof steps a
 
 ## 🛟 Backups: do this before you trust it
 
-**This repo does not run a backup for you, and on my own server none is running yet.** The photos, Nextcloud
-files and databases all live on the same disk as the system, and Immich's nightly database dump sits on that disk
-too. If the SSD dies, they are gone.
-
-Follow **3-2-1**: three copies, on two kinds of media, one of them offsite. The procedure below **worked on a clean
-VM**, including a full restore, but I have not set it up on my own server yet:
+An external USB drive and one script give you a **nightly, encrypted, tested backup**. Plug the drive in, then run this **on the server, at the keyboard**
+(it asks for your sudo password, shows you what is on the drive, and **erases it only after you type the confirmation**):
 
 ```bash
-sudo apt install restic
-export RESTIC_REPOSITORY=/mnt/backup/restic RESTIC_PASSWORD_FILE=~/.restic-pw   # the drive, and a passphrase file
-openssl rand -base64 24 > ~/.restic-pw; chmod 600 ~/.restic-pw   # KEEP A COPY ELSEWHERE: lose it and the backup is unreadable
-restic init
-mkdir -p ~/backup-dumps          # 1. dump the databases. Never copy a running Postgres folder
-podman exec immich-database pg_dump -U immich -d immich | gzip > ~/backup-dumps/immich.sql.gz
-podman exec nextcloud-database pg_dump -U nextcloud -d nextcloud | gzip > ~/backup-dumps/nextcloud.sql.gz
-# 2. back up, INSIDE the container user namespace (see the warning below)
-podman unshare restic backup --exclude '**/appdata/*/postgres' ~/homeserver/data ~/homeserver/appdata ~/backup-dumps
+ssh -t <user>@<server-ip> 'cd ~/homeserver-config && scripts/setup-backup.sh'      # one disk? it finds the USB drive; otherwise add --device /dev/sdX
 ```
 
-> ⚠️ **Run restic with `podman unshare`.** Files that Nextcloud and the databases own show up on the host under
-> IDs your own user can't read. Run as a normal user, restic prints one warning and **silently leaves them out**:
-> I watched it skip the whole Nextcloud data folder. The same trap hid it from my own size check: `du` reported
-> my Nextcloud data as 4 KB when it is actually 67 MB.
+It makes one ext4 partition (mounted at `/mnt/backup` by UUID with `nofail`, so a missing drive never blocks boot), installs restic, makes the backup's
+encryption password (type your own or let it generate one, shown once: **save it in a password manager, because without it the backup cannot be read**),
+and installs three scripts and two timers:
 
-**Restore something, and prove it.** On the VM, `podman unshare restic restore latest --target /tmp/restore` brought
-back all 107 test files with matching checksums and the right owners, `restic check` found no errors, and loading
-`immich.sql.gz` into a scratch Postgres container (the same Immich image) restored all 86 tables and all 205 test
-rows. Restoring the Immich dump needs that image, because it uses the vector extensions.
+| What | When | What it does |
+| --- | --- | --- |
+| `backup/backup.sh` | every night, 03:30 | Dumps both databases and checks the dumps, then `restic backup` under `podman unshare`, keeps 7 daily, 4 weekly and 12 monthly snapshots, and writes metrics. **It refuses to run if the right drive is not mounted**, so a missing drive can never fill the SSD. A restic warning (unreadable files) counts as a failed backup, not a success |
+| `backup/verify.sh` | Sundays, 05:30 | Proves it can be restored: `restic check` (a random tenth of the data, all of it on the first Sunday of the month), restores the database dumps, then restores 20 random files and compares them byte for byte with the live copies |
+| `backup/restore.sh` | when you need it | `list`, `ls`, `get <snapshot> <empty-folder>` (never writes over live data), `db immich` or `db nextcloud` (fetches the dump; `--load` replaces the live database after you type a confirmation) |
 
-**Restore one file in place** (tested: identical checksum, original owner):
+**What is backed up:** photos and Nextcloud files (`data/`), the env files and Nextcloud app (`appdata/`, without the live Postgres folders and Immich's model cache),
+`media/homevideos` (your own videos; movies, TV and music can be fetched again, so they are left out), Jellyfin's settings (not its cache), Grafana, and the two database dumps.
+To change the list, edit `backup/backup.sh`.
+
+The Performance dashboard has a **Backup** section: age of the last good backup, last result, restore-test result and age, whether the drive is connected, space left.
+`scripts/drift.sh` fails if a timer is stopped, the drive is missing, the last backup is more than 36 hours old or the last restore test failed.
+
+Look inside or restore (all on the server):
 
 ```bash
-podman unshare restic restore latest --target / --include ~/homeserver/data/<path-to-the-file>
+~/homelab/backup/restore.sh list
+~/homelab/backup/restore.sh get latest ~/restore-test ~/homeserver/data/photos/library      # into a NEW folder; copy back what you need
+~/homelab/backup/restore.sh db immich                                                       # fetch and check the dump; add --load to replace the live database
 ```
 
-**Restore the Immich database in place** (tested: 85 tables, no errors, Immich healthy in 47 seconds). Use your own database
-user and name from the env file:
+> ⚠️ **Why `podman unshare`.** Files that Nextcloud and the databases own show up on the host under IDs your own user can't read. Run as a normal user, restic prints one warning and
+> **silently leaves them out**: I watched it skip the whole Nextcloud data folder, and `du` reported my Nextcloud data as 4 KB when it is actually 67 MB. The scripts handle it.
 
-```bash
-systemctl --user stop immich-server.service
-podman exec immich-database psql -U <user> -d postgres -c "DROP DATABASE <db> WITH (FORCE)" -c "CREATE DATABASE <db> OWNER <user>"
-gunzip -c ~/backup-dumps/immich.sql.gz | podman exec -i immich-database psql -U <user> -d <db> -q
-systemctl --user start immich-server.service
-```
+**Tested on a VM** against a fake USB drive: the first backup in 10 s and a second in 6 s, a restore with matching checksums and the original owners (`33:33`), the Immich database replaced from a dump
+(a table added after the snapshot disappeared; Immich healthy in 46 s), and every failure planted on purpose was caught: drive unplugged (backup refuses, nothing written to the SSD),
+a live file changed behind the backup's back, a stored pack damaged, a stopped timer and a stale backup.
 
-Then add the two other copies: a second drive or an offsite one (Backblaze B2, or a machine on your Tailscale network),
-and run it nightly from a systemd timer that alerts you when the last success is more than a day old. I have not written
-the timer yet.
+**This is one copy, in the same building.** The 3-2-1 rule still needs a copy offsite (Backblaze B2, or a machine on your Tailscale network). Not built yet.
 
 ## 🔒 Which containers share the host's network, and why
 
@@ -542,7 +534,7 @@ all now fixed in the repo and the docs:
 | 3 | The machine-learning healthcheck used nested quotes that Quadlet mangled | Container read "unhealthy" forever. `podman exec` and the dry run both missed it | Uses the image's own `/usr/src/healthcheck.py` |
 | 4 | No `RestartSec=` on any unit | A crash loop hit systemd's start limit in seconds and the unit **gave up permanently** | `RestartSec=5` everywhere. Retested: it retried for over a minute and recovered by itself in 5 s once the cause was fixed |
 | 5 | Per-machine settings (GPU device, public URL) lived in the tracked Jellyfin unit | `deploy.sh` would overwrite them, and Jellyfin won't start without a GPU device | Drop-in example, and `deploy.sh` never touches `*.d` folders |
-| 6 | restic run as a normal user can't read Nextcloud's data | The backup **silently skips it** | Run restic under `podman unshare` (see [Backups](#-backups-do-this-before-you-trust-it)) |
+| 6 | restic run as a normal user can't read Nextcloud's data | The backup **silently skips it** | Run restic under `podman unshare` (see [Backups](#-backups-do-this-before-you-trust-it); the backup scripts do it for you) |
 | 7 | Two doc errors: the LVM tip, and a `dpkg-reconfigure` line that needs a terminal and does nothing | Wrong advice | Corrected |
 
 **Measured on the VM** (empty databases, so treat the times as a floor, not a promise for a large library):
@@ -607,11 +599,12 @@ and for anything that deletes data. An agent will happily run a command that wip
 | Path | What |
 | --- | --- |
 | `quadlet/` | One `.container` per service, plus the `immich` and `nextcloud` networks |
-| `systemd-user/` | Weekly auto-update timer for Jellyfin, and the 15-second GPU-metrics timer |
+| `systemd-user/` | Weekly auto-update timer for Jellyfin, the 15-second GPU-metrics timer, and the nightly backup and weekly restore-test timers |
+| `backup/` | `backup.sh` (nightly), `verify.sh` (weekly restore test) and `restore.sh` (get things back) |
 | `monitoring/` | Prometheus scrape config, Loki and Alloy config (logs), the Intel GPU metrics script, and `grafana/` (the Performance and Logs dashboard JSON, their generator, and a retired SSD dashboard kept as a backup) |
 | `host/` | Samba, smartd, the SMART exporter, an `fstab` example and Jellyfin drop-ins, all as examples to adapt (placeholders, never your real identifiers) |
 | `env/` | Secret templates. Real `*.env` files are git-ignored. |
-| `scripts/` | `deploy.sh`, `drift.sh` and `setup-secrets.sh` (creates the password files) |
+| `scripts/` | `deploy.sh`, `drift.sh`, `setup-secrets.sh` (creates the password files), `setup-backup.sh` (the USB backup drive) and `install-grafana-provisioning.sh` |
 | `docs/RUNBOOK.md` | Rebuild, update and rollback procedures |
 | `docs/HARDWARE_ACCELERATION.md` | Intel, AMD, NVIDIA and no-GPU setups for Jellyfin, and what people miss |
 | `AGENTS.md`, `CLAUDE.md` | Instructions for AI agents that help build and run the server |

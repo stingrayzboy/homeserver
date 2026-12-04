@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly restore test of the backup
+
+[Service]
+Type=oneshot
+ExecStart=%h/homelab/backup/verify.sh
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=6h

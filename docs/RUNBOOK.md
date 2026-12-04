@@ -2,7 +2,7 @@
 
 Data lives under `~/homeserver` (data, appdata, media, jellyfin) and `~/homelab/monitoring`.
 Config lives in this repo. **The repo does not contain your data**: photos, Nextcloud files and
-the databases need their own backup, which does not exist yet (see "Known gaps").
+the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 11); that is one copy in the same room, so see "Known gaps".
 
 ## Where things are
 
@@ -17,6 +17,7 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 | Grafana (dashboards live in `grafana.db`) | `~/homelab/monitoring/grafana` | nice to keep |
 | Prometheus data (30 day retention) | `~/homelab/monitoring/prometheus/data` | no |
 | Secrets | `~/homeserver/appdata/**/*.env` | **yes, keep a copy in a password manager** |
+| Backup drive (restic repository, `/mnt/backup/restic`) and its password (`~/homeserver/appdata/backup/restic-password`) | the USB drive | **the password: keep a copy in a password manager. Without it the backup cannot be read** |
 
 ## Rebuild from a bare Ubuntu LTS install
 
@@ -26,7 +27,7 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
    (Intel: `intel-media-va-driver`; AMD: `mesa-va-drivers`; NVIDIA: see `docs/HARDWARE_ACCELERATION.md`).
 2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
-4. **Data.** Restore the backup into `~/homeserver` and `~/homelab/monitoring` (or start empty).
+4. **Data.** Plug in the backup drive, mount it (`sudo mount /dev/disk/by-label/hs-backup /mnt/backup`), put the saved password in `~/homeserver/appdata/backup/restic-password` (mode 600), install `restic`, then `restore.sh`/`restic restore` into a scratch folder and copy back with `podman unshare cp -a` (see `README.md` Backups). Or start empty.
 5. **Secrets.** Run `scripts/setup-secrets.sh` on the server (or let `scripts/deploy.sh --apply` offer it): it asks for each password or generates one and shows it once, writes the files below with mode 600, and never overwrites an existing one. Restoring from a backup? Restore the old env files instead: the databases keep the passwords they were created with. The files are:
    - `env/immich-server.env.example` -> `~/homeserver/appdata/immich/server.env`
    - `env/immich-postgres.env.example` -> `~/homeserver/appdata/immich/postgres.env`
@@ -40,7 +41,8 @@ the databases need their own backup, which does not exist yet (see "Known gaps")
 8. **Samba:** copy `host/smb.conf.example` to `/etc/samba/smb.conf` and review it (passwords and
    some lines were stripped), then `sudo smbpasswd -a <user>` and `sudo systemctl restart smbd`.
 9. **SMART:** `sudo apt install smartmontools`, copy `host/smartd.conf.example` to `/etc/smartd.conf` (set your disk), `sudo systemctl enable --now smartmontools`, and put `host/system/smartctl-exporter.container` in `/etc/containers/systemd/`, then `sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter`. Its image is pinned by tag and digest in the repo (v0.15.0). Replace `YOUR_DISK` in both `/etc/smartd.conf` and the exporter unit with `sed` (three places).
-10. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
+10. **Backup:** with the USB drive attached, run `scripts/setup-backup.sh` **yourself, at the keyboard** (it asks for sudo and erases the drive only after you type a confirmation). Then `systemctl --user start --no-block homeserver-backup.service` for the first run, and `scripts/drift.sh` should show section 7 green.
+11. **Check:** `podman ps` shows every container `healthy`, Jellyfin loads on :8096, Immich on :2283,
    Nextcloud on :8081, Grafana on :3000.
 
 ## Updating an image
@@ -71,6 +73,6 @@ Rebuild onto a spare disk or VM using only this repo and a backup, and note the 
 
 ## Known gaps
 
-- **No backup exists yet.** Everything is on one SSD. Do this before anything else.
+- **The backup is one copy, in the same room.** Nightly to a USB drive, tested by a weekly restore test, but a fire, theft or power surge takes both. An offsite copy (Backblaze B2, or a machine on Tailscale) is not built. The drive is a single 5400 rpm disk: watch it with SMART like the SSD.
 - SMART is monitored (`smartd` plus `smartctl-exporter` into Prometheus), but nothing alerts you: `smartd` mails `root`, which goes nowhere without a mail setup, and I have not checked for Grafana alert rules.
 - The server's SSH, SMB and system packages are set up by hand. This runbook is how to redo them.
