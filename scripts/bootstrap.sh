@@ -21,7 +21,14 @@ command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base pa
 # A test run with another HOME must not touch the real systemd or start anything.
 real=$(getent passwd "$(id -un)" | cut -d: -f6); live=1; [ "$HOME" = "$real" ] || { live=0; start=0; echo "(test mode: HOME is not your real home; systemd is left alone)"; }
 [ "$live" = 0 ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || echo "NOTE: services will not start at boot until you run: sudo loginctl enable-linger $(id -un)"
-[ -n "$address" ] || address="$( (hostname -I 2>/dev/null || true) | awk '{print $1}')"; address="${address:-127.0.0.1}"
+if [ -z "$address" ]; then
+  # the first private LAN address: not Podman's or Docker's bridge (10.88-89, 172.17) and not Tailscale's (100.64-127)
+  for a in $( (hostname -I 2>/dev/null || true) ); do
+    case "$a" in 192.168.*|10.*|172.1[6-9].*|172.2?.*|172.3[01].*) case "$a" in 10.88.*|10.89.*|172.17.*) continue ;; esac; address="$a"; break ;; esac
+  done
+  [ -n "$address" ] || address="$( (hostname -I 2>/dev/null || true) | awk '{print $1}')"; address="${address:-127.0.0.1}"
+fi
+echo "Using $address as this server's address (Nextcloud and Jellyfin are set up with it). Wrong? Ctrl-C and run again with --address <the right one>."
 
 say "1/6 Folders"
 H="$HOME/homeserver"; L="$HOME/homelab/monitoring"
@@ -54,8 +61,11 @@ if [ ! -e "$D/10-local.conf" ]; then
   echo "  Jellyfin will announce itself as http://$address:8096"
 fi
 if [ ! -e "$D/20-gpu.conf" ] && [ -e /dev/dri/renderD128 ]; then
-  if lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then echo "  NVIDIA GPU found: needs extra steps, see docs/HARDWARE_ACCELERATION.md (not set up)"
+  if command -v lspci >/dev/null && lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then echo "  NVIDIA GPU found: needs extra steps, see docs/HARDWARE_ACCELERATION.md (not set up)"
   else cp host/quadlet-overrides.example/jellyfin.container.d/20-gpu-intel-or-amd.conf.example "$D/20-gpu.conf"; echo "  GPU found (/dev/dri/renderD128): hardware transcoding is allowed for Jellyfin"; fi
+fi
+if [ -e /dev/dri/renderD128 ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
+  echo "  NOTE: you are not in the 'render' group, so Jellyfin cannot use the GPU yet. Run:  sudo usermod -aG render,video $(id -un)   then reboot (once, at the end)."
 fi
 echo "  done"
 
@@ -71,10 +81,11 @@ for f in $(grep -h '^EnvironmentFile=%h/' quadlet/*.container | sed 's/^Environm
 
 if [ "$start" = 1 ]; then
   say "Downloading images (about 7 GB the first time) and starting"
-  grep -h '^Image=' "$U"/*.container | sed 's/^Image=//' | sort -u | xargs -n1 podman pull -q >/dev/null
+  imgs=$(grep -h '^Image=' "$U"/*.container | sed 's/^Image=//' | sort -u); n=$(echo "$imgs" | wc -l); i=0
+  for img in $imgs; do i=$((i+1)); echo "  [$i/$n] downloading ${img%%@*}"; podman pull -q "$img" >/dev/null || { echo "  FAILED to download $img: check your internet connection and run this script again." >&2; exit 1; }; done
   systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
   echo "  started. Waiting for them to become healthy (up to 5 minutes)..."
-  for _ in $(seq 1 30); do [ "$(podman ps --format '{{.Status}}' | grep -c healthy)" -ge 11 ] && break; sleep 10; done
+  for _ in $(seq 1 30); do [ "$(podman ps --format '{{.Status}}' | grep -c '(healthy)')" -ge 11 ] && break; sleep 10; done
   scripts/check.sh || true
 else
   echo; echo "Next: systemctl --user daemon-reload && systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy"

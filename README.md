@@ -24,7 +24,7 @@ and Grafana + Prometheus (health), all rootless Podman containers described by t
 
 ## 🧰 What you need
 
-- A **used mini PC**: x86, **8 GB RAM or more**, an SSD of 256 GB or more, wired Ethernet. Mine is an HP EliteDesk 800 G4 Mini (i5-8500T); Dell OptiPlex Micro and Lenovo Tiny should work (untested).
+- A **used mini PC**: x86, **8 GB of RAM (tight with Immich; 16 GB is comfortable)**, an SSD of 256 GB or more, wired Ethernet. Mine is an HP EliteDesk 800 G4 Mini (i5-8500T); Dell OptiPlex Micro and Lenovo Tiny should work (untested).
   An Intel CPU with integrated graphics also gives you hardware video transcoding.
 - A **USB stick** (8 GB) and **another computer** to install from and to log in over SSH.
 - Comfort copying commands into a terminal. Nice to have: a small UPS, a free [Tailscale](https://tailscale.com) account for remote access.
@@ -44,9 +44,9 @@ Write the Ubuntu Server ISO to the stick (balenaEtcher), boot from it (HP: **F9*
 ### 2. Install packages and get this repo (on the server)
 
 ```bash
-sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y podman git rsync ffmpeg vainfo samba smbclient smartmontools unattended-upgrades
-sudo apt install -y intel-media-va-driver     # Intel graphics. AMD: mesa-va-drivers instead. No GPU, or a VM: skip this line
+sudo apt update && sudo NEEDRESTART_MODE=a apt full-upgrade -y     # NEEDRESTART_MODE=a stops a "restart services?" screen from waiting for a key
+sudo apt install -y podman git curl pciutils rsync samba smbclient smartmontools unattended-upgrades
+sudo apt install -y intel-media-va-driver vainfo ffmpeg && sudo usermod -aG render,video $USER   # Intel graphics. AMD: mesa-va-drivers instead. No GPU, or a VM: skip this line
 sudo loginctl enable-linger $USER             # lets your services start at boot
 git clone https://github.com/stingrayzboy/homeserver.git ~/homeserver-config && cd ~/homeserver-config
 ```
@@ -60,7 +60,7 @@ scripts/bootstrap.sh
 ```
 
 It creates the folders and owners, copies the configs, dashboards and service files, **asks for your passwords** (type your own, or press **Enter** to generate a strong one that is shown **once**: save it in a password manager),
-downloads the images and starts everything. About 5 to 15 minutes. Safe to run again: it never overwrites passwords. Then:
+downloads the images (it lists each one) and starts everything. About 5 to 15 minutes. It prints the address it chose for your server; if that is wrong, press Ctrl-C and run `scripts/bootstrap.sh --address <the-right-one>`. Safe to run again: it never overwrites passwords. **If you ran the GPU line in step 2, reboot once when it finishes** (`sudo reboot`) so Jellyfin can use the GPU. Then:
 
 ```bash
 scripts/check.sh        # expect "All good": 13 containers, every web page answers
@@ -77,7 +77,7 @@ If something is not up yet, wait a minute and run it again. If one stays down: `
 | Nextcloud (files) | `http://<server-ip>:8081` | User `admin`; password: `grep ADMIN_PASSWORD ~/homeserver/appdata/nextcloud/server.env` |
 | Grafana (health) | `http://<server-ip>:3000` | User `admin`; password: `grep PASSWORD ~/homeserver/appdata/grafana/grafana.env`. The data sources and the Performance and Logs dashboards are already loaded |
 
-That is a working server. Everything below is optional.
+That is a working server. **Step 5 is how you get your movies and photos onto it** from a Mac or PC; everything after that is optional.
 
 ### 5. Shared folders for your Mac or PC
 
@@ -90,46 +90,10 @@ sudo systemctl restart smbd
 
 Mac: Finder, Go, Connect to Server, `smb://<server-ip>`. Windows: `\\<server-ip>`.
 
-## ➕ Extras (each optional; run from `~/homeserver-config`)
+## ➕ Extras (all optional, each a short copy-paste block)
 
-**Hardware transcoding.** `bootstrap.sh` already lets Jellyfin use an Intel or AMD GPU it finds. Switch it on **inside Jellyfin** (Dashboard, Playback, Transcoding, VAAPI) and prove it works with [`docs/HARDWARE_ACCELERATION.md`](docs/HARDWARE_ACCELERATION.md). NVIDIA needs extra setup there.
-
-**Disk health (SMART).** Real hardware only (skip in a VM). Use the disk's permanent name, never `sda`: the letters swap when you plug in a USB drive.
-
-```bash
-ls -l /dev/disk/by-id/ | grep -v -- -part        # find your disk, for example ata-CT480BX500SSD1_2221E634094B
-DISK=<paste-your-disk-name-here>
-sudo install -m 644 host/smartd.conf.example /etc/smartd.conf
-sudo install -D -m 644 host/system/smartctl-exporter.container /etc/containers/systemd/smartctl-exporter.container
-sudo sed -i "s/YOUR_DISK/$DISK/g" /etc/smartd.conf /etc/containers/systemd/smartctl-exporter.container
-sudo systemctl enable --now smartmontools && sudo systemctl daemon-reload && sudo systemctl start smartctl-exporter
-```
-
-**GPU and heat graphs in Grafana** (Intel graphics; the heat part works on any Intel or AMD machine):
-
-```bash
-mkdir -p ~/.config/systemd/user
-install -m 755 monitoring/gpu-metrics.sh ~/homelab/monitoring/gpu-metrics.sh
-cp systemd-user/gpu-metrics.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now gpu-metrics.timer
-```
-
-**A web console (Cockpit)** on port **9091** (9090 is Prometheus's): graphs, logs, services, storage health, updates, a terminal and your containers. The port setting goes in **before** the package.
-Open `https://<server-ip>:9091` and sign in with your server user. It can run commands as root, so keep it on your LAN and Tailscale and never forward it on your router.
-
-```bash
-sudo install -d /etc/systemd/system/cockpit.socket.d /etc/cockpit
-sudo install -m 644 host/system/cockpit.socket.d/listen.conf /etc/systemd/system/cockpit.socket.d/listen.conf
-sudo install -m 644 host/system/cockpit.conf /etc/cockpit/cockpit.conf
-sudo apt-get install -y cockpit cockpit-podman cockpit-storaged cockpit-packagekit
-sudo systemctl daemon-reload && sudo systemctl enable --now cockpit.socket
-sudo ufw allow from 192.168.1.0/24 to any port 9091 proto tcp     # your own LAN range; add: sudo ufw allow in on tailscale0 to any port 9091 proto tcp
-systemctl --user enable --now podman.socket
-```
-
-**Remote access.** Install Tailscale from [tailscale.com/download](https://tailscale.com/download/linux), then `sudo tailscale up`, and put the app on your phone and laptop.
-**SSH keys only.** On your own computer: `ssh-copy-id <user>@<server-ip>`; then on the server `echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf && sudo systemctl restart ssh`.
-**Backups.** `scripts/setup-backup.sh` (a nightly, encrypted, restore-tested backup to a USB drive): read the [Backups page](https://github.com/stingrayzboy/homeserver/wiki/Backups) first. It stopped my own small server twice from heat, so do the first run in a cool room.
+On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console (Cockpit)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.
+**Backups** have their own [page](https://github.com/stingrayzboy/homeserver/wiki/Backups): `scripts/setup-backup.sh` makes a nightly, encrypted, restore-tested backup to a USB drive. It stopped my own small server twice from heat, so do the first run in a cool room.
 
 ## 🔄 Keeping it running
 
