@@ -36,19 +36,12 @@
   "templating": {
     "list": [
       {
-        "name": "ds",
-        "type": "datasource",
-        "query": "prometheus",
-        "label": "Data source",
-        "current": {}
-      },
-      {
         "name": "disk",
         "type": "query",
         "label": "Disk",
         "datasource": {
           "type": "prometheus",
-          "uid": "${ds}"
+          "uid": "prometheus"
         },
         "query": {
           "query": "label_values(node_disk_io_time_seconds_total, device)",
@@ -65,7 +58,7 @@
         "label": "Network",
         "datasource": {
           "type": "prometheus",
-          "uid": "${ds}"
+          "uid": "prometheus"
         },
         "query": {
           "query": "label_values(node_network_receive_bytes_total, device)",
@@ -92,7 +85,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -102,7 +95,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -165,7 +158,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -175,7 +168,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -238,7 +231,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -248,7 +241,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -311,7 +304,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -321,7 +314,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -384,7 +377,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -394,7 +387,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -405,7 +398,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -449,7 +442,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -459,7 +452,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -526,7 +519,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -536,7 +529,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -581,7 +574,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -591,7 +584,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -652,7 +645,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -662,7 +655,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -723,7 +716,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -733,7 +726,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -816,7 +809,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -826,7 +819,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -887,7 +880,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -897,7 +890,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -967,7 +960,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -977,7 +970,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1026,7 +1019,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1036,7 +1029,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1096,7 +1089,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1106,7 +1099,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1117,7 +1110,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         },
@@ -1128,7 +1121,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "C"
         }
@@ -1173,7 +1166,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1183,7 +1176,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1228,7 +1221,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1238,7 +1231,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1249,7 +1242,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -1306,7 +1299,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1316,7 +1309,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1327,7 +1320,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         },
@@ -1338,7 +1331,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "C"
         }
@@ -1432,7 +1425,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1442,7 +1435,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1486,7 +1479,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1496,7 +1489,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1553,7 +1546,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1563,7 +1556,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1574,7 +1567,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         },
@@ -1585,7 +1578,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "C"
         }
@@ -1646,7 +1639,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1656,7 +1649,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1667,7 +1660,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -1747,7 +1740,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1757,7 +1750,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1768,7 +1761,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -1833,7 +1826,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1843,7 +1836,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -1896,7 +1889,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1906,7 +1899,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1917,7 +1910,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -1965,7 +1958,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -1975,7 +1968,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -1986,7 +1979,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -2034,7 +2027,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2044,7 +2037,7 @@
           "range": false,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2104,7 +2097,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2114,7 +2107,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2174,7 +2167,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2184,7 +2177,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2245,7 +2238,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2255,7 +2248,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -2266,7 +2259,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         },
@@ -2277,7 +2270,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "C"
         },
@@ -2288,7 +2281,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "D"
         },
@@ -2299,7 +2292,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "E"
         },
@@ -2310,7 +2303,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "F"
         }
@@ -2428,7 +2421,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2438,7 +2431,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -2449,7 +2442,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -2521,7 +2514,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2531,7 +2524,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -2542,7 +2535,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -2607,7 +2600,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2617,7 +2610,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -2628,7 +2621,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -2672,7 +2665,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2682,7 +2675,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2752,7 +2745,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2762,7 +2755,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2811,7 +2804,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2821,7 +2814,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -2832,7 +2825,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -2880,7 +2873,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2890,7 +2883,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -2942,7 +2935,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -2952,7 +2945,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3013,7 +3006,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3023,7 +3016,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3097,7 +3090,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3107,7 +3100,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3169,7 +3162,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3179,7 +3172,7 @@
           "range": false,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3258,7 +3251,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3268,7 +3261,7 @@
           "range": false,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3342,7 +3335,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3352,7 +3345,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3414,7 +3407,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3424,7 +3417,7 @@
           "range": false,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3498,7 +3491,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3508,7 +3501,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3569,7 +3562,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3579,7 +3572,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -3590,7 +3583,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -3639,7 +3632,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3649,7 +3642,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3715,7 +3708,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3725,7 +3718,7 @@
           "range": false,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         }
@@ -3781,7 +3774,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "targets": [
         {
@@ -3791,7 +3784,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "A"
         },
@@ -3802,7 +3795,7 @@
           "range": true,
           "datasource": {
             "type": "prometheus",
-            "uid": "${ds}"
+            "uid": "prometheus"
           },
           "refId": "B"
         }
@@ -3850,7 +3843,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "${ds}"
+        "uid": "prometheus"
       },
       "fieldConfig": {
         "defaults": {

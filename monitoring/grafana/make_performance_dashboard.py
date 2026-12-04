@@ -10,7 +10,9 @@ Everything is plain PromQL over node-exporter, the SMART exporter and the GPU te
 import json
 import pathlib
 
-DS = {"type": "prometheus", "uid": "${ds}"}
+# Fixed uids, set by provisioning/datasources/datasources.yml. A picker variable ("${ds}") would make an old bookmark or tab with a stale
+# var-ds=<old id> in its URL turn every panel into "No data" (it happened when the data sources were recreated), and there is only one of each.
+DS = {"type": "prometheus", "uid": "prometheus"}
 _id = [0]
 
 
@@ -353,7 +355,6 @@ dash = {
     "links": [{"type": "link", "title": "Deep dive: Node Exporter Full", "url": "/d/rYdddlPWk", "icon": "external link", "targetBlank": False, "asDropdown": False},
               {"type": "link", "title": "Logs", "url": "/d/hs-logs", "icon": "doc", "targetBlank": False, "asDropdown": False}],
     "templating": {"list": [
-        {"name": "ds", "type": "datasource", "query": "prometheus", "label": "Data source", "current": {}},
         {"name": "disk", "type": "query", "label": "Disk", "datasource": DS, "query": {"query": "label_values(node_disk_io_time_seconds_total, device)", "refId": "d"},
          "regex": "/^(?:sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+)$/", "refresh": 2, "sort": 1, "current": {}},
         {"name": "nic", "type": "query", "label": "Network", "datasource": DS, "query": {"query": "label_values(node_network_receive_bytes_total, device)", "refId": "n"},
@@ -369,7 +370,7 @@ print(f"wrote performance.json with {len(P)} panels")
 # =================================================================================================
 # Logs dashboard (Loki). Everything comes from the systemd journal, which holds every container's output.
 # =================================================================================================
-LDS = {"type": "loki", "uid": "${lds}"}
+LDS = {"type": "loki", "uid": "loki"}
 L = []
 JOURNAL = '{job="journal"}'
 LEVEL_ERR = '| detected_level=~"error|critical|fatal"'
@@ -441,7 +442,6 @@ logs = {
     "description": "Everything the home server writes to its journal, in Loki: search, errors, security and hardware events.",
     "links": [{"type": "link", "title": "Performance", "url": "/d/hs-performance", "icon": "dashboard", "targetBlank": False, "asDropdown": False}],
     "templating": {"list": [
-        {"name": "lds", "type": "datasource", "query": "loki", "label": "Logs source", "current": {}},
         {"name": "unit", "type": "query", "label": "Source", "datasource": LDS, "query": {"label": "unit", "stream": '{job="journal"}', "type": 1, "refId": "u"},
          "refresh": 2, "sort": 1, "multi": True, "includeAll": True, "allValue": ".+", "current": {"text": "All", "value": "$__all"}},
         {"name": "search", "type": "textbox", "label": "Search", "query": "", "current": {"text": "", "value": ""}},
