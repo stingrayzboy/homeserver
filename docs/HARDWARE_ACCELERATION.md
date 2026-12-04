@@ -96,6 +96,24 @@ no extra card, little power, and the path that is verified here. (The Ryzen 5800
 - [ ] **A drop-in not reloaded.** After editing: `systemctl --user daemon-reload`, then restart the unit.
 - [ ] **Assuming.** "It started" is not "it transcodes with the GPU". Step 3 and step 5 above are the proof.
 
+## 4b. Keep it cool: low-power encoding and a transcode throttle
+
+On my i5-8500T a single 1080p HEVC 10-bit stream transcoded for an Xbox pushed the chip to **94 to 100 °C**. The CPU was only about 40% busy: the heat came from the integrated GPU, which shares the chip and heatsink. Two things fixed most of it. Check what you have first:
+
+```bash
+sudo sh -c 'cat /sys/kernel/debug/dri/*/gt0/uc/huc_info'      # "status: RUNNING" means HuC is loaded
+```
+
+If it says disabled (the default on this CPU generation), load Intel's HuC firmware (it is already in `linux-firmware`), rebuild, and reboot when the server is idle and cool:
+
+```bash
+echo "options i915 enable_guc=2" | sudo tee /etc/modprobe.d/i915.conf && sudo update-initramfs -u && sudo reboot
+```
+
+Undo it with `sudo rm /etc/modprobe.d/i915.conf && sudo update-initramfs -u`. Then in Jellyfin (Dashboard, Playback, Transcoding) turn on **Enable Intel low-power H.264 hardware encoder** and **Throttle transcodes**. Prove it: a running transcode's command line shows `-low_power 1`.
+
+**My result:** the same stream peaked at about **86 °C** instead of 96 to 100 °C, in short bursts. Lower the player's bitrate cap too (a 12 Mbit/s request is high for 1080p), and prefer direct play: a client that plays the file as it is makes no heat at all. Not every chip supports this; if the video fails after switching it on, switch it off again.
+
 ## 5. Other apps that can use the GPU
 
 - **Immich video transcoding:** Administration, Settings, Video Transcoding, Hardware acceleration (QSV, NVENC, VAAPI or RKMPP). The device must be
