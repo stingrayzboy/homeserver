@@ -12,14 +12,15 @@
   <img alt="Nextcloud" src="https://img.shields.io/badge/Nextcloud-files-0082C9?logo=nextcloud&logoColor=white&style=for-the-badge">
   <img alt="Grafana" src="https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white&style=for-the-badge">
   <img alt="Prometheus" src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white&style=for-the-badge">
+  <img alt="Cockpit" src="https://img.shields.io/badge/Cockpit-web%20console-0066CC?logo=cockpit&logoColor=white&style=for-the-badge">
 </p>
 
 # 🏠 Build your own home server
 
 Your **movies, photos and files on a used mini PC you own**, reachable from any device. Jellyfin (media), Immich (photos), Nextcloud (files), Samba (shared folders)
-and Grafana + Prometheus (health), all rootless Podman containers described by the files in this repo.
+Grafana + Prometheus (health) and an optional **Cockpit** web console (manage the whole box from a browser), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
 
-**Time:** about 1 to 2 hours, plus about 7 GB of downloads. **Status:** running on my own mini PC; built from a clean install on two fresh VMs (the second by an agent that had only this README).
+**Time:** about 1 to 2 hours, plus about 7 GB of downloads. **Status:** running on my own mini PC; built from a blank Ubuntu install on fresh VMs, the latest in 5 minutes with `scripts/bootstrap.sh`, and it survives a reboot.
 **Not included:** alerts, and backups (optional tooling, tested on a VM, paused on mine). [Details and history](https://github.com/stingrayzboy/homeserver/wiki).
 
 ## 🧰 What you need
@@ -67,6 +68,7 @@ scripts/check.sh        # expect "All good": 13 containers, every web page answe
 ```
 
 If something is not up yet, wait a minute and run it again. If one stays down: `journalctl --user -u <name> -n 50` ([Troubleshooting](https://github.com/stingrayzboy/homeserver/wiki/Troubleshooting)).
+Prometheus's Targets page shows one red `smartctl` entry until you add disk-health monitoring from Extras: that is expected.
 
 ### 4. Open it
 
@@ -75,6 +77,7 @@ If something is not up yet, wait a minute and run it again. If one stays down: `
 | Jellyfin (media) | `http://<server-ip>:8096` | Setup wizard; add your media folders (they are under `/media`) |
 | Immich (photos) | `http://<server-ip>:2283` | Create the admin, then add the Immich phone app and turn on backup |
 | Nextcloud (files) | `http://<server-ip>:8081` | User `admin`; password: `grep ADMIN_PASSWORD ~/homeserver/appdata/nextcloud/server.env` |
+| Cockpit (admin console, optional) | `https://<server-ip>:9091` | [Extras](https://github.com/stingrayzboy/homeserver/wiki/Extras): one copy-paste block, then sign in with your server user |
 | Grafana (health) | `http://<server-ip>:3000` | User `admin`; password: `grep PASSWORD ~/homeserver/appdata/grafana/grafana.env`. The data sources and the Performance and Logs dashboards are already loaded |
 
 That is a working server. **Step 5 is how you get your movies and photos onto it** from a Mac or PC; everything after that is optional.
@@ -92,7 +95,7 @@ Mac: Finder, Go, Connect to Server, `smb://<server-ip>`. Windows: `\\<server-ip>
 
 ## ➕ Extras (all optional, each a short copy-paste block)
 
-On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console (Cockpit)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.
+On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console ([Cockpit](https://cockpit-project.org): graphs, logs, updates, terminal and containers in your browser)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.
 **Backups** have their own [page](https://github.com/stingrayzboy/homeserver/wiki/Backups): `scripts/setup-backup.sh` makes a nightly, encrypted, restore-tested backup to a USB drive. It stopped my own small server twice from heat, so do the first run in a cool room.
 
 ## 🔄 Keeping it running
