@@ -16,7 +16,7 @@ DEST_T='.config/systemd/user/podman-auto-update.timer.d'
 RSYNC_Q=(--checksum --delete --exclude='*.d/' --exclude='*.d')
 
 # The units to deploy: everything in quadlet/ plus the optional ones you switched on in optional/enabled (a local file, not committed:
-# one name per line, for example "webtop"). Nothing optional is ever deployed unless you list it.
+# one name per line, each with an optional/<name>.container). Nothing optional is ever deployed unless you list it.
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 cp -a quadlet/. "$stage/"
 if [ -f optional/enabled ]; then
@@ -44,11 +44,10 @@ if [ -n "$missing" ]; then
   # Without one (an agent, CI) they are generated and NOT printed; the script says where to read them.
   rdir=$(ssh "$HOST" 'mktemp -d')
   scp -q scripts/setup-secrets.sh env/*.example "$HOST:$rdir/"
-  wt=""; [ -f "$stage/webtop.container" ] && wt="--webtop"
   if [ -t 0 ] && [ -t 1 ]; then
-    ssh -t "$HOST" "bash $rdir/setup-secrets.sh $wt --templates $rdir"
+    ssh -t "$HOST" "bash $rdir/setup-secrets.sh --templates $rdir"
   else
-    ssh "$HOST" "bash $rdir/setup-secrets.sh --generate $wt --templates $rdir"
+    ssh "$HOST" "bash $rdir/setup-secrets.sh --generate --templates $rdir"
   fi
   ssh "$HOST" "rm -rf $rdir"
   missing=$(ssh "$HOST" 'cd ~; for f in '"$(echo $need)"'; do [ -s "$f" ] || echo "$f"; done')

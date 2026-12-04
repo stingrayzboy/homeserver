@@ -1,2 +1,1 @@
-# One name per line. Each name needs optional/<name>.container. This file is local to you (not committed).
-# webtop   <- a full Linux desktop in your browser (see the README)
+# One name per line. Each name needs optional/<name>.container. This file is local to you (not committed). There are no optional services right now.
