@@ -1,2 +1,2 @@
-# The kodi user may switch to the text console (debug terminal) and nothing else.
-kodi ALL=(root) NOPASSWD: /usr/bin/chvt 2
+# The kodi user may switch screens (to the text console for debug mode, and back to Kodi when it starts), and nothing else.
+kodi ALL=(root) NOPASSWD: /usr/bin/chvt 2, /usr/bin/chvt 7
