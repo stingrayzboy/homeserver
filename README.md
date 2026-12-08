@@ -13,13 +13,13 @@
   <img alt="Grafana" src="https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white&style=for-the-badge">
   <img alt="Prometheus" src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white&style=for-the-badge">
   <img alt="Cockpit" src="https://img.shields.io/badge/Cockpit-web%20console-0066CC?logo=cockpit&logoColor=white&style=for-the-badge">
-  <img alt="Kodi" src="https://img.shields.io/badge/Kodi-experimental%20TV%20box-17B2E7?logo=kodi&logoColor=white&style=for-the-badge">
+  <img alt="Kodi" src="https://img.shields.io/badge/Kodi-TV%20box%20and%20travel%20mode-17B2E7?logo=kodi&logoColor=white&style=for-the-badge">
 </p>
 
 # 🏠 Build your own home server
 
 Your **movies, photos and files on a used mini PC you own**, reachable from any device. Jellyfin (media), Immich (photos), Nextcloud (files), Samba (shared folders)
-Grafana + Prometheus (health), an optional **Cockpit** web console (manage the whole box from a browser) and an experimental **Kodi TV-box mode** (plug it into a TV, use a USB remote), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
+Grafana + Prometheus (health), an optional **Cockpit** web console (manage the whole box from a browser) and a **Kodi TV-box mode** (plug it into a TV for travel, use a USB remote), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
 
 **Time:** about 1 to 2 hours, plus about 7 GB of downloads. **Status:** running on my own mini PC; built from a blank Ubuntu install on fresh VMs, the latest in 5 minutes with `scripts/bootstrap.sh`, and it survives a reboot.
 **Not included:** alerts, and backups (optional tooling, tested on a VM, paused on mine). [Details and history](https://github.com/stingrayzboy/homeserver/wiki).
@@ -113,7 +113,7 @@ On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Ex
 - **A share refuses your password:** `sudo smbpasswd -a $USER` (it is separate from your login).
 - More: the [Troubleshooting page](https://github.com/stingrayzboy/homeserver/wiki/Troubleshooting).
 
-## 📺 Experimental: use it as a TV box (Kodi)
+## 📺 Use it as a TV box (Kodi)
 
 <p align="center">
   <img src="docs/images/kodi/10-library-on-home.png" alt="Kodi home screen showing the Jellyfin library with posters" width="49%">
@@ -127,11 +127,13 @@ scripts/setup-kodi.sh            # installs Kodi; it starts now and at every boo
 scripts/setup-kodi.sh --undo     # take it away again
 ```
 
+**Two jobs, no switch:** what is plugged in decides. **Server mode**: Ethernet and no screen is the home server as before (Kodi waits quietly). **Server and TV together**: Ethernet and a screen. **Travel mode**: a TV by HDMI and no Ethernet makes it a set-top box that plays your whole library offline. Plug a screen in at any time and Kodi appears within seconds.
+
 **Debug mode, no other device needed:** plug in a keyboard, press **Ctrl+Alt+T** for a login prompt and a terminal, **Ctrl+Alt+F7** to go back to Kodi.
 
-**What it costs** (measured on the test VM, Kodi on the home screen): about **510 MB of RAM**, **2 to 4% of the CPU** when idle, **about 290 MB of disk** (160 packages) plus 25 MB of settings, and about 6 seconds added to boot. No new network ports are opened. Playing a video costs more: the VM decodes in software, and the real mini PC's Intel graphics should take that over (not measured yet).
+**What it costs** (measured on the real mini PC): about **340 MB of RAM** while playing, Kodi at about **12% of one CPU core** for 1080p because the **Intel graphics decode the video** (confirmed: VAAPI), package temperature **66 to 69 °C** over 8 minutes, about 290 MB of disk, and no new network ports. Kodi is on screen about 20 seconds after boot, or about 30 with no network cable (the boot's wait for the network is capped at 15 seconds).
 
-**Status: proof of concept, tested on a virtual machine only.** Hardware video decoding, HDMI audio and a real remote still need checking on the real PC. What works, what doesn't and the screenshots are in [`docs/KODI_APPLIANCE.md`](docs/KODI_APPLIANCE.md).
+**Status: works on the real mini PC** (an HP EliteDesk 800 G4 Mini with a 1080p monitor, keyboard and mouse). **Not tested yet:** 4K, HEVC and HDR on a TV, the sound level on a TV, and a real USB remote. The measured timings, the nuances and the screenshots are in [`docs/KODI_APPLIANCE.md`](docs/KODI_APPLIANCE.md), the evidence in [`docs/KODI_HARDWARE_CHECKS.md`](docs/KODI_HARDWARE_CHECKS.md) and the [wiki page](https://github.com/stingrayzboy/homeserver/wiki/Kodi-TV-Box).
 
 ## 📚 More
 

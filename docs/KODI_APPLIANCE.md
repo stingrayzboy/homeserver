@@ -1,6 +1,6 @@
 # Kodi TV box (work in progress)
 
-> **Status: proof of concept, not ready to merge.** Tested on a throwaway Ubuntu 26.04 VM only (virtual display, virtual remote). See "Not tested yet".
+> **Status: works on the real mini PC** (HP EliteDesk 800 G4 Mini, a 1080p monitor, keyboard and mouse); first built and tested on a VM. The real-hardware evidence is in [`KODI_HARDWARE_CHECKS.md`](KODI_HARDWARE_CHECKS.md). **Not tested yet:** 4K, HEVC and HDR, the sound level on a TV, and a real USB remote. Where this page says "on the VM", that is what the VM showed; the hardware file has what the real PC did.
 
 **The idea:** plug the mini PC into a TV or monitor and it comes up in **Kodi**, full screen, as a launcher for your Jellyfin library. It is meant to be used with only HDMI plugged in (no Ethernet or Wi-Fi), so it has no network dependency: Kodi talks to the Jellyfin container on `127.0.0.1`, and the library is synced into Kodi's own database. Jellyfin is not touched.
 
