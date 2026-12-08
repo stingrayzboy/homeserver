@@ -73,10 +73,8 @@ if [ "$vm" = 1 ]; then
     echo 'KODI_X_ARGS="-config /etc/kodi-appliance/xorg-vm-dummy.conf"' | sudo tee /etc/default/kodi-appliance >/dev/null
     echo "  VM mode: no display adapter, so a virtual (invisible) 1080p monitor"
   fi
-  # Make sure the session is on VT7 before X starts, or logind keeps the remote "paused" (seen on a VM; harmless on real hardware).
-  sudo install -d /etc/systemd/system/kodi-appliance.service.d
-  printf '[Service]\nExecStartPre=+/usr/bin/chvt 7\n' | sudo tee /etc/systemd/system/kodi-appliance.service.d/vm.conf >/dev/null
 elif [ ! -e /etc/default/kodi-appliance ]; then sudo install -m 644 "$K/kodi-appliance.default" /etc/default/kodi-appliance; fi
+sudo rm -f /etc/systemd/system/kodi-appliance.service.d/vm.conf   # old VM-only workaround, now part of run-kodi
 sudo systemctl daemon-reload
 
 say "6/6 Start-up"

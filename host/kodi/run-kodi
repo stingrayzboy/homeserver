@@ -10,4 +10,7 @@ until "$here/display-connected"; do
 done
 [ "$msg" = 0 ] || echo "screen connected"
 "$here/wait-for-jellyfin"
+# X can only use the graphics card from the screen that is active. If someone is logged in on the console (tty1), switch to VT7 first,
+# or X starts "paused", falls back to a generic driver (dim, flickering screen) and crashes.
+sudo -n /usr/bin/chvt 7 || true
 exec /usr/bin/xinit /usr/bin/kodi-standalone -- :0 vt7 -nolisten tcp -quiet $KODI_X_ARGS
