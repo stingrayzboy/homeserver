@@ -23,7 +23,7 @@ K=host/kodi; say() { printf '\n== %s\n' "$*"; }
 if [ "$undo" = 1 ]; then
   say "Removing the Kodi service (Kodi itself, the kodi user and Jellyfin are left alone)"
   sudo systemctl disable --now kodi-appliance.service 2>/dev/null || true
-  sudo rm -f /etc/systemd/system/kodi-appliance.service /etc/sudoers.d/kodi-debug && sudo systemctl daemon-reload
+  sudo rm -f /etc/systemd/system/kodi-appliance.service /etc/sudoers.d/kodi-debug /etc/systemd/system/systemd-networkd-wait-online.service.d/10-short-wait.conf && sudo systemctl daemon-reload
   sudo systemctl start getty@tty7.service 2>/dev/null || true
   echo "  done. Back to the normal console."; exit 0
 fi
@@ -75,6 +75,12 @@ if [ "$vm" = 1 ]; then
   fi
 elif [ ! -e /etc/default/kodi-appliance ]; then sudo install -m 644 "$K/kodi-appliance.default" /etc/default/kodi-appliance; fi
 sudo rm -f /etc/systemd/system/kodi-appliance.service.d/vm.conf   # old VM-only workaround, now part of run-kodi
+# Without a network cable, boot waits the full 2 minutes for "network online", which also holds back Jellyfin and Kodi. Cap it at 15 s.
+if systemctl cat systemd-networkd-wait-online.service >/dev/null 2>&1; then
+  sudo install -d /etc/systemd/system/systemd-networkd-wait-online.service.d
+  sudo install -m 644 "$K/networkd-wait-online.conf" /etc/systemd/system/systemd-networkd-wait-online.service.d/10-short-wait.conf
+  echo "  boot no longer waits more than 15 s for a network"
+fi
 sudo systemctl daemon-reload
 
 say "6/6 Start-up"
