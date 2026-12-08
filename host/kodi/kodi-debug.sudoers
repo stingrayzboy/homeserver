@@ -1,0 +1,2 @@
+# The kodi user may switch to the text console (debug terminal) and nothing else.
+kodi ALL=(root) NOPASSWD: /usr/bin/chvt 2

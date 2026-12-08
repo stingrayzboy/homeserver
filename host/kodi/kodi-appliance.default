@@ -1,0 +1,3 @@
+# /etc/default/kodi-appliance: read by kodi-appliance.service. Empty on real hardware (Xorg detects the screen itself).
+# A VM has no screen; scripts/setup-kodi.sh --vm sets this to the virtual monitor in /etc/kodi-appliance/xorg-vm-dummy.conf.
+KODI_X_ARGS=

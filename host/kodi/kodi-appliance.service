@@ -1,0 +1,33 @@
+[Unit]
+Description=Kodi media appliance (fullscreen on the TV, controlled by the USB remote)
+Documentation=https://github.com/stingrayzboy/homeserver/blob/main/docs/KODI_APPLIANCE.md
+# Needs nothing from the network: the library is synced into Kodi's own database and Jellyfin is on 127.0.0.1.
+After=systemd-user-sessions.service getty@tty7.service
+Conflicts=getty@tty7.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+User=kodi
+Group=kodi
+SupplementaryGroups=audio video input render
+# A real login session on tty7 so Xorg may run without root and Ctrl+Alt+F1..F6 still reach the normal consoles (recovery).
+PAMName=login
+TTYPath=/dev/tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+EnvironmentFile=-/etc/default/kodi-appliance
+# run-kodi waits for a screen to be plugged in (none at home is fine), then for Jellyfin (up to 3 minutes, never fails), then starts
+# the X server and Kodi. kodi-standalone restarts Kodi itself if it crashes; Restart= below also covers the X server dying.
+ExecStart=/usr/local/lib/kodi-appliance/run-kodi
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
