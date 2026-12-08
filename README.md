@@ -13,12 +13,13 @@
   <img alt="Grafana" src="https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white&style=for-the-badge">
   <img alt="Prometheus" src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white&style=for-the-badge">
   <img alt="Cockpit" src="https://img.shields.io/badge/Cockpit-web%20console-0066CC?logo=cockpit&logoColor=white&style=for-the-badge">
+  <img alt="Kodi" src="https://img.shields.io/badge/Kodi-experimental%20TV%20box-17B2E7?logo=kodi&logoColor=white&style=for-the-badge">
 </p>
 
 # 🏠 Build your own home server
 
 Your **movies, photos and files on a used mini PC you own**, reachable from any device. Jellyfin (media), Immich (photos), Nextcloud (files), Samba (shared folders)
-Grafana + Prometheus (health) and an optional **Cockpit** web console (manage the whole box from a browser), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
+Grafana + Prometheus (health), an optional **Cockpit** web console (manage the whole box from a browser) and an experimental **Kodi TV-box mode** (plug it into a TV, use a USB remote), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
 
 **Time:** about 1 to 2 hours, plus about 7 GB of downloads. **Status:** running on my own mini PC; built from a blank Ubuntu install on fresh VMs, the latest in 5 minutes with `scripts/bootstrap.sh`, and it survives a reboot.
 **Not included:** alerts, and backups (optional tooling, tested on a VM, paused on mine). [Details and history](https://github.com/stingrayzboy/homeserver/wiki).
@@ -112,6 +113,26 @@ On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Ex
 - **A share refuses your password:** `sudo smbpasswd -a $USER` (it is separate from your login).
 - More: the [Troubleshooting page](https://github.com/stingrayzboy/homeserver/wiki/Troubleshooting).
 
+## 📺 Experimental: use it as a TV box (Kodi)
+
+<p align="center">
+  <img src="docs/images/kodi/10-library-on-home.png" alt="Kodi home screen showing the Jellyfin library with posters" width="49%">
+  <img src="docs/images/kodi/12-playing-sintel.png" alt="Kodi playing a film from Jellyfin" width="49%">
+</p>
+
+Plug the mini PC into a TV or monitor and it comes up in **[Kodi](https://kodi.tv)**, full screen, as a launcher for your Jellyfin library. It needs no network once set up, and works with a **USB remote**, keyboard and mouse. Jellyfin keeps running as it is; Kodi runs next to it as its own locked-down user.
+
+```bash
+scripts/setup-kodi.sh            # installs Kodi; it starts now and at every boot
+scripts/setup-kodi.sh --undo     # take it away again
+```
+
+**Debug mode, no other device needed:** plug in a keyboard, press **Ctrl+Alt+T** for a login prompt and a terminal, **Ctrl+Alt+F7** to go back to Kodi.
+
+**What it costs** (measured on the test VM, Kodi on the home screen): about **510 MB of RAM**, **2 to 4% of the CPU** when idle, **about 290 MB of disk** (160 packages) plus 25 MB of settings, and about 6 seconds added to boot. No new network ports are opened. Playing a video costs more: the VM decodes in software, and the real mini PC's Intel graphics should take that over (not measured yet).
+
+**Status: proof of concept, tested on a virtual machine only.** Hardware video decoding, HDMI audio and a real remote still need checking on the real PC. What works, what doesn't and the screenshots are in [`docs/KODI_APPLIANCE.md`](docs/KODI_APPLIANCE.md).
+
 ## 📚 More
 
 [Wiki](https://github.com/stingrayzboy/homeserver/wiki): [Why Podman and Quadlet](https://github.com/stingrayzboy/homeserver/wiki/Why-Podman-and-Quadlet) · [Hardware and buying guide](https://github.com/stingrayzboy/homeserver/wiki/Hardware-and-Buying-Guide) · [Monitoring](https://github.com/stingrayzboy/homeserver/wiki/Monitoring) · [Backups](https://github.com/stingrayzboy/homeserver/wiki/Backups) · [Network audit](https://github.com/stingrayzboy/homeserver/wiki/Network-Audit) · [Clean-install test report](https://github.com/stingrayzboy/homeserver/wiki/Clean-Install-Test-Report) · [Roadmap](https://github.com/stingrayzboy/homeserver/wiki/Roadmap).
@@ -119,9 +140,9 @@ On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Ex
 | Path | What |
 | --- | --- |
 | `quadlet/` | One `.container` per service (plus the networks) |
-| `scripts/` | `bootstrap.sh` (first setup), `check.sh`, `setup-secrets.sh`, `deploy.sh`, `drift.sh`, `setup-backup.sh` |
+| `scripts/` | `bootstrap.sh` (first setup), `check.sh`, `setup-secrets.sh`, `deploy.sh`, `drift.sh`, `setup-backup.sh`, `setup-kodi.sh` (optional TV-box mode) |
 | `monitoring/`, `host/`, `env/`, `systemd-user/`, `backup/` | Configs, dashboards, examples to adapt (placeholders, never real identifiers), secret templates, timers, backup scripts |
-| `docs/` | `RUNBOOK.md` (rebuild, update, rollback), `HARDWARE_ACCELERATION.md` |
+| `docs/` | `RUNBOOK.md` (rebuild, update, rollback), `HARDWARE_ACCELERATION.md`, `KODI_APPLIANCE.md` (TV-box mode, with screenshots) |
 | `AGENTS.md` | Rules for an AI agent that helps build or run the server |
 
 **Build it with an AI agent.** Open this repo in Claude Code, Cursor or Codex and point it at [`AGENTS.md`](AGENTS.md); try *"Read AGENTS.md and README.md. Check whether my server is ready for step 3. Only run read-only commands."* Keep your hands on the human parts (the installer, your router, passwords) and on anything that deletes data.
