@@ -1,0 +1,7 @@
+#!/bin/sh
+# Exit 0 if a monitor or TV is plugged in, 1 if not (one quick check). Used by run-kodi.
+dir="${KODI_DRM_DIR:-/sys/class/drm}"
+for f in "$dir"/card*-*/status; do
+  [ -r "$f" ] && [ "$(cat "$f")" = connected ] && exit 0
+done
+exit 1

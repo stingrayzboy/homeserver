@@ -1,0 +1,18 @@
+<!-- Kodi keymap for the dedicated USB remote. Copied to ~/.kodi/userdata/keymaps/ by scripts/setup-kodi.sh.
+     Kodi already maps what a normal remote sends: arrows, OK, Back (browser_back), Home (browser_home), Play/Pause, Stop,
+     Previous/Next (prev_track/next_track), Volume and Mute. Verified with a USB remote's key codes in docs/KODI_APPLIANCE.md.
+     The one thing that did NOT match the plan: Rewind and Fast-forward default to "play at 2x speed". This makes them skip instead. -->
+<keymap>
+  <!-- Debug mode: Ctrl+Alt+T on a USB keyboard switches to the text console (a login prompt). Ctrl+Alt+F7 returns to Kodi. -->
+  <global>
+    <keyboard>
+      <t mod="ctrl,alt">RunScript(/usr/local/lib/kodi-appliance/debug-terminal.py)</t>
+    </keyboard>
+  </global>
+  <FullscreenVideo>
+    <keyboard>
+      <rewind>StepBack</rewind>
+      <fastforward>StepForward</fastforward>
+    </keyboard>
+  </FullscreenVideo>
+</keymap>

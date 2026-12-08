@@ -1,0 +1,13 @@
+#!/bin/sh
+# Start script for kodi-appliance.service. Waits until a screen is plugged in (so a box with no monitor, at home, just waits quietly
+# instead of failing and restarting), then for Jellyfin, then starts the X server and Kodi. If X or Kodi ever dies, systemd runs this
+# again, so it also waits again if the screen was unplugged.
+here=/usr/local/lib/kodi-appliance
+msg=0
+until "$here/display-connected"; do
+  [ "$msg" = 1 ] || { echo "no screen connected; waiting for one"; msg=1; }
+  sleep 3
+done
+[ "$msg" = 0 ] || echo "screen connected"
+"$here/wait-for-jellyfin"
+exec /usr/bin/xinit /usr/bin/kodi-standalone -- :0 vt7 -nolisten tcp -quiet $KODI_X_ARGS

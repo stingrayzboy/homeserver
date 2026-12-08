@@ -1,0 +1,8 @@
+<!-- Starting settings for the appliance, copied to ~/.kodi/userdata/guisettings.xml by scripts/setup-kodi.sh ONLY if Kodi has not
+     created that file yet. Everything not listed keeps Kodi's default (Estuary skin, VAAPI decoding on, mouse on).
+     These three default to ON but are not needed (they only advertise Kodi on a network), so they are switched off: -->
+<settings version="2">
+  <setting id="services.wsdiscovery">false</setting>   <!-- WS-Discovery: UDP 3702 on every interface -->
+  <setting id="services.zeroconf">false</setting>      <!-- announces Kodi on the network (mDNS) -->
+  <setting id="services.esenabled">false</setting>     <!-- EventServer (remote-control port); not used here -->
+</settings>

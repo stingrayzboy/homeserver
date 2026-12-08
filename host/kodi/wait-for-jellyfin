@@ -1,0 +1,11 @@
+#!/bin/sh
+# Wait up to 3 minutes for Jellyfin (the Podman container, started by the normal user's service) to answer on localhost.
+# Never fails: Kodi works from its own synced library even if Jellyfin is late, and the add-on reconnects when it appears.
+url="${JELLYFIN_URL:-http://127.0.0.1:8096}/health"
+i=0
+while [ "$i" -lt 36 ]; do
+  curl -fsS -m 3 -o /dev/null "$url" 2>/dev/null && { echo "Jellyfin is up"; exit 0; }
+  i=$((i + 1)); sleep 5
+done
+echo "Jellyfin did not answer within 3 minutes; starting Kodi anyway"
+exit 0
