@@ -19,7 +19,7 @@ HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMES
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 drift=0
-mask() { sed -E 's/((PASSWORD|PASSWD|PASS|PW|SECRET|TOKEN|KEY|CREDENTIAL)[A-Za-z0-9_]*[=" ]+).*/\1***MASKED***/I; s/(--(password|passwd|token|secret)[= ]+)[^ ]*/\1***MASKED***/I'; }
+mask() { sed -E 's/((PASSWORD|PASSWD|PASS|PW|SECRET|TOKEN|KEY|CREDENTIAL)[A-Za-z0-9_]*[=": ]+).*/\1***MASKED***/I; s/(--(password|passwd|token|secret)[= ]+)[^ ]*/\1***MASKED***/I'; }
 ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31m✘\033[0m %s\n' "$*"; drift=1; }
 skip() { printf '  \033[33m·\033[0m %s\n' "$*"; }

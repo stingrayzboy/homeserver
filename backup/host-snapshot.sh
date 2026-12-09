@@ -6,7 +6,7 @@
 #   homeserver-host-snapshot <user>
 set -euo pipefail
 OWNER="${1:?usage: homeserver-host-snapshot <user>}"
-HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"; [ -d "$HOME_DIR" ] || { echo "no such user: $OWNER" >&2; exit 1; }
+HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6 || true)"; [ -d "$HOME_DIR" ] || { echo "no such user: $OWNER" >&2; exit 1; }
 OUT="${HOST_SNAPSHOT_DIR:-$HOME_DIR/backup-host}"
 umask 077
 install -d -m 700 -o "$OWNER" -g "$(id -gn "$OWNER")" "$OUT"
