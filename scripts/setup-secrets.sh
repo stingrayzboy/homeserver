@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
     --templates) templates="$2"; shift ;;
     --target) target="$2"; shift ;;
     --address) address="$2"; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift

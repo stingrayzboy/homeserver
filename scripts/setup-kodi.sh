@@ -12,7 +12,7 @@ autostart=1; vm=0; undo=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --autostart) autostart=1 ;; --no-autostart) autostart=0 ;; --vm) vm=1 ;; --undo) undo=1 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac; shift
 done
