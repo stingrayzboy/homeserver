@@ -9,6 +9,7 @@
 #                                                    REPLACE the live database with that dump (asks you to type a confirmation;
 #                                                    --yes skips the question: only restore-server.sh uses it, on a server that has no data yet)
 set -euo pipefail
+usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; }
 MOUNT="${BACKUP_MOUNT:-/mnt/backup}"
 export RESTIC_REPOSITORY="$MOUNT/restic"
 export RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-$HOME/homeserver/appdata/backup/restic-password}"
@@ -18,9 +19,9 @@ mountpoint -q "$MOUNT" && [ -f "$MOUNT/.homeserver-backup" ] || { echo "The back
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   list) restic snapshots ;;
-  ls)   [ $# -ge 1 ] || { sed -n 2,14p "$0"; exit 2; }; snap="$1"; shift; podman unshare restic ls -l "$snap" "$@" ;;
+  ls)   [ $# -ge 1 ] || { usage; exit 2; }; snap="$1"; shift; podman unshare restic ls -l "$snap" "$@" ;;
   get)
-    [ $# -ge 2 ] || { sed -n 2,14p "$0"; exit 2; }
+    [ $# -ge 2 ] || { usage; exit 2; }
     snap="$1"; dest="$2"; shift 2
     case "$(realpath -m "$dest")/" in "$(realpath -m "$HS")"/*|"$MOUNT"/*) echo "Choose a scratch folder outside $HS and $MOUNT, then copy files back yourself." >&2; exit 1 ;; esac
     if [ -e "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then echo "$dest is not empty; use a new or empty folder." >&2; exit 1; fi
@@ -31,7 +32,7 @@ case "$cmd" in
   db)
     name="${1:-}"; [ $# -gt 0 ] && shift; snap=latest; load=0; yes=0
     for a in "$@"; do case "$a" in --load) load=1 ;; --yes) yes=1 ;; *) snap="$a" ;; esac; done
-    case "$name" in immich) ctr=immich-database; svc=immich-server ;; nextcloud) ctr=nextcloud-database; svc=nextcloud ;; *) sed -n 2,14p "$0"; exit 2 ;; esac
+    case "$name" in immich) ctr=immich-database; svc=immich-server ;; nextcloud) ctr=nextcloud-database; svc=nextcloud ;; *) usage; exit 2 ;; esac
     out="$HOME/restore-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$out"
     podman unshare restic restore "$snap" --target "$out" --include "$DUMPS/$name.sql.gz" --include "$DUMPS/$name-roles.sql.gz" >/dev/null
     roles="$out$DUMPS/$name-roles.sql.gz"
@@ -52,5 +53,5 @@ case "$cmd" in
     gzip -dc "$dump" | podman exec -i "$ctr" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1 >/dev/null'
     systemctl --user start "$svc.service"
     echo "Loaded. $svc is starting: check 'podman ps' in a minute." ;;
-  *) sed -n 2,14p "$0"; exit 2 ;;
+  *) usage; exit 2 ;;
 esac

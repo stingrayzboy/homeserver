@@ -10,7 +10,7 @@ start=1; secrets=1; address=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-start) start=0 ;; --no-secrets) secrets=0 ;; --address) address="$2"; shift ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac; shift
 done

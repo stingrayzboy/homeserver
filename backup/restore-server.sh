@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --mode) MODE="$2"; shift ;; --apply) APPLY=1 ;; --force) FORCE=1 ;; --mount) MOUNT="$2"; shift ;; --repo-dir) REPO_DIR="$2"; shift ;;
     --snapshot) SNAP="$2"; shift ;; --skip) SKIP="$2"; shift ;; --root) ROOT="$2"; shift ;; --password-file) PWF="$2"; shift ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac; shift
 done
