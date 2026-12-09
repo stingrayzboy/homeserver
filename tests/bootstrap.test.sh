@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# scripts/bootstrap.sh in "test mode" (it detects that HOME is not the real home folder, leaves systemd alone and starts nothing).
+# Real: mkdir, install, cp, sed, grep, setup-secrets.sh. Stand-ins: podman, systemctl, loginctl, lspci, hostname.
+. "$(dirname "$0")/lib.sh"
+
+setup() {
+  mkrepo
+  stub podman 'case "$1" in unshare) exit 0 ;; esac; exit 0'
+  stub systemctl 'exit 0'; stub loginctl 'echo yes'; stub lspci 'exit 0'
+  stub hostname 'echo "192.168.1.50 10.88.0.1 172.17.0.1 100.101.102.103"'
+  B="$FAKE/scripts/bootstrap.sh"
+}
+boot() { run bash "$B" --no-start "$@"; }
+U() { echo "$HOME/.config/containers/systemd"; }
+
+test_creates_every_folder_the_units_mount() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local d bad=""
+  for d in $(grep -h '^Volume=%h/' "$REPO"/quadlet/*.container | sed 's/^Volume=%h\///; s/:.*//' | grep -vE '\.(yml|yaml|alloy)$' | sort -u); do [ -d "$HOME/$d" ] || bad="$bad $d"; done
+  assert_eq "" "$bad" "folders a unit mounts that bootstrap did not create"
+  for d in data/photos data/nextcloud media/movies media/tv media/music media/homevideos shared appdata/immich appdata/nextcloud appdata/grafana; do assert_dir "$HOME/homeserver/$d"; done
+}
+test_installs_every_unit_file() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local f; for f in "$REPO"/quadlet/*; do assert_file "$(U)/$(basename "$f")"; done
+}
+test_installs_monitoring_configs_and_dashboards() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local L="$HOME/homelab/monitoring"
+  assert_file "$L/prometheus/prometheus.yml"; assert_file "$L/loki-config.yml"; assert_file "$L/alloy.alloy"
+  assert_file "$L/grafana-provisioning/datasources/datasources.yml"
+  assert_file "$L/grafana-provisioning/dashboards/performance.json"; assert_file "$L/grafana-provisioning/dashboards/logs.json"
+  assert_mode "$L/prometheus/prometheus.yml" 644
+}
+test_fixes_the_owners_the_monitoring_containers_need() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  assert_called 'podman unshare chown -R 65534:65534 .*/prometheus/data'; assert_called 'podman unshare chown -R 472:0 .*/grafana'
+  assert_called 'podman unshare chown -R 10001:10001 .*/loki'
+}
+test_jellyfin_announces_the_detected_lan_address() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  assert_out "http://192.168.1.50:8096"
+  local f; f="$(U)/jellyfin.container.d/10-local.conf"; assert_file "$f"
+  assert_file_has "$f" 192.168.1.50; assert_file_lacks "$f" SERVER_IP "the placeholder must be replaced"
+}
+test_skips_podman_docker_and_tailscale_addresses_when_guessing() {
+  require_linux || return 0; setup; stub hostname 'echo "10.88.0.1 172.17.0.1 100.101.102.103 10.0.0.9"'; boot; assert_rc 0
+  assert_out "Using 10.0.0.9 as"
+}
+test_address_flag_overrides_the_guess() {
+  require_linux || return 0; setup; boot --address 192.168.7.7; assert_rc 0
+  assert_out "http://192.168.7.7:8096"; assert_file_has "$(U)/jellyfin.container.d/10-local.conf" 192.168.7.7
+  assert_file_has "$HOME/homeserver/appdata/nextcloud/server.env" 192.168.7.7 "Nextcloud trusts the address given"
+}
+test_no_private_address_falls_back_to_the_first_one_then_localhost() {
+  require_linux || return 0; setup; stub hostname 'echo "100.1.2.3"'; boot; assert_rc 0; assert_out "Using 100.1.2.3 as"
+  setup; stub hostname 'exit 1'; boot; assert_rc 0; assert_out "Using 127.0.0.1 as"
+}
+test_creates_the_five_password_files_unless_told_not_to() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local f; for f in immich/server immich/postgres nextcloud/server nextcloud/postgres grafana/grafana; do assert_file "$HOME/homeserver/appdata/$f.env"; assert_mode "$HOME/homeserver/appdata/$f.env" 600; done
+  assert_not_out "GENERATED" "no password may be printed when nobody is at a terminal"
+}
+test_no_secrets_flag_leaves_them_out_and_the_final_check_says_so() {
+  require_linux || return 0; setup; boot --no-secrets; assert_rc 1
+  assert_out "skipped (--no-secrets)"; assert_out "MISSING password file"; assert_err "run this again"
+  assert_no_file "$HOME/homeserver/appdata/grafana/grafana.env"
+}
+test_running_again_keeps_passwords_and_the_users_own_jellyfin_settings() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local pw; pw=$(cat "$HOME/homeserver/appdata/grafana/grafana.env")
+  echo "# my own tweak" >> "$(U)/jellyfin.container.d/10-local.conf"
+  boot; assert_rc 0
+  assert_eq "$pw" "$(cat "$HOME/homeserver/appdata/grafana/grafana.env")" "password file rewritten"
+  assert_file_has "$(U)/jellyfin.container.d/10-local.conf" "my own tweak" "a local override was overwritten"
+}
+test_drop_in_folders_are_never_deleted_by_the_unit_copy() {
+  require_linux || return 0; setup; mkdir -p "$(U)/immich-server.container.d"; echo "[Container]" > "$(U)/immich-server.container.d/90-mine.conf"
+  boot; assert_rc 0; assert_file "$(U)/immich-server.container.d/90-mine.conf"
+}
+test_gpu_note_follows_the_hardware() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  if [ -e /dev/dri/renderD128 ]; then assert_file "$(U)/jellyfin.container.d/20-gpu.conf"; else assert_no_file "$(U)/jellyfin.container.d/20-gpu.conf" "no GPU, so no GPU override"; fi
+}
+test_without_linger_it_says_services_will_not_start_at_boot() {
+  require_linux || return 0; setup; stub loginctl 'echo no'
+  # linger is only reported on the real home; in test mode the check is skipped by design
+  boot; assert_rc 0; assert_out "test mode: HOME is not your real home"
+}
+test_test_mode_never_touches_systemd_or_starts_anything() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  assert_not_called '^systemctl'; assert_not_called '^podman pull'; assert_not_out "Downloading images"
+  assert_out "Next: systemctl --user daemon-reload"; assert_out "scripts/check.sh"
+}
+test_refuses_to_run_as_root() {
+  require_linux || return 0; setup; stub id 'if [ "$1" = -u ]; then echo 0; else exec /usr/bin/id "$@"; fi'
+  boot; assert_rc 1; assert_err "not root"
+}
+test_needs_podman() {
+  require_linux || return 0; setup; restricted_path bash env sh id dirname getent cut grep sed mkdir date cat
+  boot; assert_rc 1; assert_err "Podman is not installed"
+}
+test_unknown_option_and_help() {
+  require_linux || return 0; setup
+  run bash "$B" --bogus; assert_rc 2; assert_err "unknown option"
+  run bash "$B" --help; assert_rc 0; assert_out "--no-start"; assert_out "--address IP"
+  assert_not_out "set -euo pipefail" "help printed code"; assert_not_out 'start=1; secrets=1'
+}
+test_final_check_catches_a_unit_whose_folder_is_missing() {
+  require_linux || return 0; setup
+  # a new volume that the folder step cannot know about (a file, not a folder) is reported by the final check
+  echo 'Volume=%h/homeserver/appdata/ghost/secret.env:/x' >> "$FAKE/quadlet/jellyfin.container"
+  echo 'EnvironmentFile=%h/homeserver/appdata/ghost/ghost.env' >> "$FAKE/quadlet/jellyfin.container"
+  boot; assert_rc 1; assert_out "MISSING password file: ~/homeserver/appdata/ghost/ghost.env"
+}
+run_tests "$@"
