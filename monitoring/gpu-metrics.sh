@@ -51,7 +51,7 @@ if [ -r "$T/cpu0/thermal_throttle/package_throttle_count" ]; then
     # core counters are per physical core: count each core once (the first thread of each sibling list)
     ce=0; ct=0
     for c in $T/cpu[0-9]*; do
-      n=${c##*cpu}; first=$(cut -d, -f1 "$c/topology/thread_siblings_list" 2>/dev/null | cut -d- -f1)
+      n=${c##*cpu}; first=$(cut -d, -f1 "$c/topology/thread_siblings_list" 2>/dev/null | cut -d- -f1 || true)
       [ "${first:-$n}" = "$n" ] || continue
       ce=$((ce + $(cat "$c/thermal_throttle/core_throttle_count"))); ct=$((ct + $(cat "$c/thermal_throttle/core_throttle_total_time_ms")))
     done
