@@ -1,0 +1,25 @@
+name: tests
+
+# Runs the whole test suite (tests/run.sh) on every pull request and on every push to main.
+# The tests are plain Bash with stand-ins for podman, sudo, ssh, restic and so on: they never touch a real server or the network.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the history check looks at every commit message
+      - name: Install shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+      - name: Run the tests
+        run: bash tests/run.sh

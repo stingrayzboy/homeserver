@@ -1,0 +1,54 @@
+# Tests
+
+Plain Bash. Nothing to install: `tests/run.sh` is all it takes.
+
+```bash
+tests/run.sh                  # everything
+tests/run.sh secrets backup   # only tests/secrets.test.sh and tests/backup.test.sh
+tests/run.sh -v               # also show each test's output (default: only failures are shown)
+```
+
+Most tests need **Linux** (the scripts use GNU tools, `systemd` and `/sys`). On another system those tests print `SKIP`; the checks that
+read the repository itself still run. GitHub Actions runs the full suite on every pull request (`.github/workflows/tests.yml`).
+
+## How a test works
+
+* Each `tests/*.test.sh` defines functions named `test_*` and ends with `run_tests "$@"`.
+* Every test runs in its **own sandbox**: a fresh temporary `HOME` and a `bin/` folder first on `PATH`.
+* The scripts under test run **for real**. What is pretend is the machine around them: `podman`, `sudo`, `systemctl`, `ssh`, `rsync`,
+  `restic`, `lspci` and the like are small stand-ins ("stubs", see `stub` in `lib.sh`) that **log each call** and answer from the test.
+  A test can then say "`systemctl --user restart jellyfin.service` was asked for" without a server.
+* Tests never touch the real server, the network or `/etc`, and they never contain a password.
+* A prompt that needs a person (`setup-secrets.sh`) is driven through a real pseudo-terminal by `pty_run.py`.
+
+## What is covered
+
+| File | What it checks |
+|---|---|
+| `static.test.sh` | the repository itself: syntax, executable bits, pinned images, unit names/networks/dependencies, `check.sh` counts match the units, secrets and the download stack stay out of git, manifests point at real files, JSON/XML, the Kodi sudoers rule allows nothing but two console switches, markdown links |
+| `secrets.test.sh` | `setup-secrets.sh`: files created private, pairs agree, never overwritten, nothing printed without a terminal, every prompt rule |
+| `check.test.sh` | `check.sh`: pass/fail on container counts and each web page |
+| `bootstrap.test.sh` | `bootstrap.sh` in test mode: folders, units, configs, address detection, idempotence |
+| `deploy.test.sh` | `deploy.sh`: dry run, `--apply` order (backup, copy, pre-pull, restart), optional units, secrets created on the server |
+| `drift.test.sh` | `drift.sh`: what counts as drift, optional files, secret masking |
+| `backup.test.sh` | `backup.sh`: dumps, failure statuses, heat guard, upgrade wait, metrics |
+| `restore.test.sh` | `restore.sh`: never overwrites live data, dump checks, the confirmation and the order of a database load |
+| `verify.test.sh` | `verify.sh`: restore sampling and byte-for-byte comparison |
+| `snapshot.test.sh` | `host-snapshot.sh`: archives, permissions, stamp |
+| `restore-server.test.sh` | `restore-server.sh`: plan changes nothing; disaster vs clone identity; `--apply` under a sandbox root |
+| `setup-backup.test.sh`, `setup-kodi.test.sh` | the one-time setup scripts: refusals, what gets installed where |
+| `kodi-host.test.sh` | the three `/bin/sh` boot scripts of the TV box |
+| `gpu-metrics.test.sh` | `gpu-metrics.sh` against a pretend `/sys` |
+
+## Known gaps (honest list)
+
+* Anything that needs a real disk or root cannot run in CI: partitioning in `setup-backup.sh`, `mkfs`, the real `sudo`, and a live
+  `systemd`. Those paths are tested up to the point where the script asks the system to act.
+* `bootstrap.sh --start` (pulling images and starting services) and the live-mode linger check only run on a real server.
+* The Kodi X server, audio and remote behaviour are hardware checks: see `docs/KODI_HARDWARE_CHECKS.md`.
+* There is no line-coverage measurement yet (kcov is not packaged for Ubuntu 24.04 and building it was set aside). The table above is the coverage statement.
+
+## Adding a test
+
+Add a `test_<what_it_promises>` function to the right file. Prefer asserting an outcome (a file, an exit code, a logged call) over
+matching exact wording. When a bug is found, add the test that would have caught it first.

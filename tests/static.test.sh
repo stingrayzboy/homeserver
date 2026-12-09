@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Checks on the repository itself: syntax, structure and the promises the docs make. No stubs needed; nothing runs.
+. "$(dirname "$0")/lib.sh"
+TEST_CWD="$REPO"
+tracked() { git ls-files "$@" 2>/dev/null; }
+
+test_every_shell_script_parses() {
+  local f bad=""
+  for f in $(tracked '*.sh') host/kodi/run-kodi host/kodi/display-connected host/kodi/wait-for-jellyfin; do
+    case "$(head -1 "$f")" in *bash*) bash -n "$f" 2>/dev/null || bad="$bad $f" ;; *"/bin/sh"*) sh -n "$f" 2>/dev/null || bad="$bad $f" ;; *) bad="$bad $f(no shebang)" ;; esac
+  done
+  assert_eq "" "$bad" "scripts with a syntax error or no #! line"
+}
+test_scripts_that_are_run_are_executable() {
+  local f bad=""
+  for f in $(tracked 'scripts/*.sh' 'backup/*.sh' monitoring/gpu-metrics.sh host/kodi/run-kodi host/kodi/display-connected host/kodi/wait-for-jellyfin); do
+    [ -x "$f" ] || bad="$bad $f"; done
+  assert_eq "" "$bad" "scripts missing the executable bit"
+}
+test_kodi_launch_scripts_are_plain_sh() {   # they run as a boot service on a minimal system: no bash-only syntax
+  local f
+  for f in run-kodi display-connected wait-for-jellyfin; do
+    assert_eq '#!/bin/sh' "$(head -1 host/kodi/$f)" "$f shebang"
+    ! grep -nE '\[\[|\bmapfile\b|\bdeclare\b|\$\{[A-Za-z_]+//|<<<|\blocal -a\b' "host/kodi/$f" >/dev/null || _fail "$f uses bash-only syntax"
+  done
+  if command -v dash >/dev/null 2>&1; then for f in run-kodi display-connected wait-for-jellyfin; do dash -n "host/kodi/$f" || _fail "dash cannot parse $f"; done; fi
+}
+test_shellcheck_finds_no_errors() {
+  require_cmd shellcheck || return 0
+  local f out=""
+  for f in $(tracked '*.sh') host/kodi/run-kodi host/kodi/display-connected host/kodi/wait-for-jellyfin; do
+    out="$out$(shellcheck --severity=error -x "$f" 2>&1)"; done
+  assert_eq "" "$out" "shellcheck errors"
+}
+test_no_script_prints_its_own_help_by_a_fixed_line_range() {
+  # `sed -n '2,19p' "$0"` printed code as soon as someone added or removed a header line. Scripts print their leading comment block instead.
+  local f hits=""
+  for f in $(tracked '*.sh'); do grep -nE "sed -n '?[0-9]+,[0-9]+p'? \"\$0\"" "$f" >/dev/null && hits="$hits $f"; done
+  assert_eq "" "$hits" "scripts that print a hard-coded line range of themselves"
+}
+
+# ---- container units ---------------------------------------------------------------------------------------------------------
+test_every_unit_has_a_pinned_image_and_a_name() {
+  local f img bad="" names
+  for f in quadlet/*.container; do
+    grep -q '^\[Container\]' "$f" || bad="$bad $f(no [Container])"
+    img=$(sed -n 's/^Image=//p' "$f" | head -1)
+    case "$img" in '') bad="$bad $f(no Image)" ;; *:latest|*:) bad="$bad $f(latest)" ;; *@sha256:*|*:[0-9v]*) ;; *) bad="$bad $f(unpinned:$img)" ;; esac
+    grep -q '^ContainerName=' "$f" || bad="$bad $f(no ContainerName)"
+  done
+  assert_eq "" "$bad" "units with a problem"
+  names=$(sed -n 's/^ContainerName=//p' quadlet/*.container | sort | uniq -d)
+  assert_eq "" "$names" "duplicate container names"
+}
+test_container_names_match_file_names() {
+  local f bad=""
+  for f in quadlet/*.container; do [ "$(sed -n 's/^ContainerName=//p' "$f" | head -1)" = "$(basename "$f" .container)" ] || bad="$bad $f"; done
+  assert_eq "" "$bad" "unit file name differs from ContainerName (systemctl --user restart <name> would not find it)"
+}
+test_no_unit_publishes_ports_to_the_whole_internet_by_accident() {
+  # every PublishPort must be a plain host:container pair; an address (127.0.0.1:...) is allowed. Never a bare container port (random host port).
+  local l bad=""
+  while read -r l; do case "$l" in [0-9]*:[0-9]*|[0-9]*.[0-9]*.[0-9]*.[0-9]*:[0-9]*:[0-9]*) ;; *) bad="$bad [$l]" ;; esac; done < <(grep -h '^PublishPort=' quadlet/*.container optional/enabled.example 2>/dev/null | sed 's/^PublishPort=//; s#/\(tcp\|udp\)$##')
+  assert_eq "" "$bad" "PublishPort lines of an unexpected shape"
+}
+test_networks_used_by_units_exist() {
+  local f n bad=""
+  for f in quadlet/*.container; do for n in $(sed -n 's/^Network=\(.*\)\.network$/\1/p' "$f"); do [ -f "quadlet/$n.network" ] || bad="$bad $f->$n"; done; done
+  assert_eq "" "$bad" "units naming a network that has no .network file"
+}
+test_unit_dependencies_exist() {
+  local f d bad="" all=" $(for f in quadlet/*.container; do printf '%s ' "$(basename "$f" .container).service"; done) "
+  for f in quadlet/*.container; do
+    for d in $(sed -n 's/^\(Requires\|After\|Wants\|BindsTo\)=//p' "$f"); do
+      case "$d" in *.service) case "$all" in *" $d "*) ;; *) bad="$bad $f->$d" ;; esac ;; esac; done; done
+  assert_eq "" "$bad" "units that depend on a service that has no unit file"
+}
+test_every_volume_source_is_under_the_home_folder() {
+  # bootstrap creates folders from Volume=%h/... lines; an absolute host path would silently skip that and break on a fresh install
+  local bad; bad=$(grep -hE '^Volume=' quadlet/*.container | grep -vE '^Volume=(%h/|[a-z0-9._-]+\.volume:)' | grep -vE '^Volume=(/:/host:|/(sys|run|proc|etc|dev|var/log)(/|:))' || true)
+  assert_eq "" "$bad" "volumes whose host side is not under %h"
+}
+test_check_sh_expectations_match_the_units() {
+  local running healthy
+  running=$(sed -n 's/^ContainerName=//p' quadlet/*.container | wc -l | tr -d ' ')
+  healthy=$(grep -lE '^HealthCmd=' quadlet/*.container | wc -l | tr -d ' ')
+  grep -qE "expect $running running, $((healthy - 0)) healthy|expect $running running" scripts/check.sh || _fail "check.sh expects a different number of running containers than quadlet/ has ($running)"
+  grep -qE "\"\\\$n\" -ge $running \]" scripts/check.sh || _fail "check.sh's running-count test is not -ge $running"
+  # healthy = units with a real health command (a comment line mentioning HealthCmd does not count)
+  local real; real=$(grep -lE '^HealthCmd=' quadlet/*.container | wc -l | tr -d ' ')
+  grep -qE "\"\\\$h\" -ge $real \]" scripts/check.sh || _fail "check.sh's healthy-count test is not -ge $real"
+}
+test_bootstrap_starts_every_top_level_service() {
+  local line svc unit bad=""
+  line=$(grep -m1 'systemctl --user start jellyfin' scripts/bootstrap.sh)
+  for svc in $(echo "$line" | sed 's/.*systemctl --user start //; s/".*//; s/;.*//'); do [ -f "quadlet/$svc.container" ] || bad="$bad $svc(no unit)"; done
+  # every unit is either started by name, or pulled in by one that is (Requires/After/Wants), or is a network helper
+  for unit in $(cd quadlet && ls *.container | sed 's/\.container$//'); do
+    echo " $line " | grep -q " $unit" && continue
+    grep -lE "^(Requires|Wants|After)=.*\b$unit\.service" quadlet/*.container >/dev/null 2>&1 && continue
+    bad="$bad $unit(never started)"
+  done
+  assert_eq "" "$bad" "units bootstrap would never start"
+}
+
+# ---- secrets and what must stay out of git -----------------------------------------------------------------------------------
+test_env_examples_hold_placeholders_not_passwords() {
+  local f bad=""
+  for f in env/*.example; do
+    while IFS='=' read -r k v; do
+      case "$k" in *PASSWORD*|*SECRET*|*TOKEN*|*KEY*) [ "$v" = CHANGE_ME ] || bad="$bad $f:$k" ;; esac
+    done < <(grep -E '^[A-Z_]+=' "$f"); done
+  assert_eq "" "$bad" "secret-looking keys that are not CHANGE_ME"
+}
+test_real_env_files_are_ignored_by_git() {
+  grep -qxF 'env/*.env' .gitignore || _fail ".gitignore must ignore env/*.env"
+  grep -qxF 'optional/enabled' .gitignore || _fail ".gitignore must ignore optional/enabled"
+  assert_eq "" "$(tracked 'env/*.env' '*.env' | grep -v '\.example$')" "a real .env file is tracked"
+}
+test_no_secret_shaped_strings_in_tracked_files() {
+  local hits
+  hits=$(git grep -InE '(-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}|tskey-[A-Za-z0-9-]{16,})' -- . ':!tests/static.test.sh' 2>/dev/null || true)
+  assert_eq "" "$hits" "secret-shaped strings"
+  hits=$(git grep -InE '^[A-Za-z_]*(PASSWORD|SECRET|TOKEN)[A-Za-z_]*=[^$"'"'"'[:space:]C][^[:space:]]{7,}' -- ':!*.md' ':!tests/' ':!scripts/' ':!backup/' 2>/dev/null | grep -v 'CHANGE_ME' || true)
+  assert_eq "" "$hits" "assignments of a literal password"
+}
+test_download_stack_is_not_in_git() {
+  local hits
+  hits=$(git grep -IliE 'qbittorrent|radarr|sonarr|prowlarr' -- . ':!tests/' 2>/dev/null || true)
+  assert_eq "" "$hits" "the download stack must stay local only: tracked files that mention it"
+  assert_eq "" "$(tracked | grep -iE 'qbittorrent|radarr|sonarr|prowlarr|arr-first-setup' || true)" "tracked file names"
+}
+test_no_ai_attribution_in_history() {
+  local n; n=$(git log --format=%B 2>/dev/null | grep -ciE '^co-authored-by:.*(claude|anthropic|copilot|gpt)|generated with.*(claude|ai)|🤖' || true)
+  assert_eq 0 "$n" "commit messages with AI attribution"
+}
+
+# ---- the repo's own manifests ------------------------------------------------------------------------------------------------
+test_drift_manifest_paths_exist_in_the_repo() {
+  local p bad=""
+  for p in $(sed -n "/^manifest='/,/'\$/p" scripts/drift.sh | sed "s/^manifest='//; s/'\$//" | cut -d'|' -f1); do [ -e "$p" ] || bad="$bad $p"; done
+  assert_eq "" "$bad" "drift.sh compares files that no longer exist in the repo"
+  [ "$(sed -n "/^manifest='/,/'\$/p" scripts/drift.sh | wc -l | tr -d ' ')" -ge 15 ] || _fail "the drift manifest looks too short"
+}
+test_every_installed_file_exists() {
+  local p bad=""
+  for p in $(grep -oE '"\$K/[A-Za-z0-9._-]+"|\$K/[A-Za-z0-9._-]+' scripts/setup-kodi.sh | tr -d '"' | sed 's#^\$K/#host/kodi/#' | sort -u); do [ -e "$p" ] || bad="$bad $p"; done
+  assert_eq "" "$bad" "setup-kodi.sh installs files that do not exist"
+  bad=""
+  for p in $(grep -oE '\$root/(backup|systemd-user|host/system)/[A-Za-z0-9._$ {}-]+' scripts/setup-backup.sh | grep -v '\$f' | sed 's#^\$root/##' | sort -u); do [ -e "$p" ] || bad="$bad $p"; done
+  for p in backup/backup.sh backup/restore.sh backup/verify.sh backup/restore-server.sh backup/host-snapshot.sh systemd-user/homeserver-backup.service systemd-user/homeserver-backup.timer systemd-user/homeserver-backup-verify.service systemd-user/homeserver-backup-verify.timer host/system/homeserver-host-snapshot.service host/system/homeserver-host-snapshot.timer; do [ -e "$p" ] || bad="$bad $p"; done
+  assert_eq "" "$bad" "setup-backup.sh installs files that do not exist"
+}
+test_bootstrap_config_files_exist() {
+  local p bad=""
+  for p in monitoring/prometheus.yml monitoring/loki-config.yml monitoring/alloy.alloy monitoring/grafana/provisioning/datasources/datasources.yml monitoring/grafana/provisioning/dashboards/dashboards.yml monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json host/quadlet-overrides.example/jellyfin.container.d/10-local.conf host/quadlet-overrides.example/jellyfin.container.d/20-gpu-intel-or-amd.conf.example; do [ -e "$p" ] || bad="$bad $p"; done
+  assert_eq "" "$bad" "files bootstrap.sh installs that do not exist"
+}
+
+# ---- data files --------------------------------------------------------------------------------------------------------------
+test_json_and_xml_files_are_well_formed() {
+  require_cmd python3 || return 0
+  local f bad=""
+  for f in $(tracked '*.json'); do python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$f" 2>/dev/null || bad="$bad $f"; done
+  for f in $(tracked '*.xml' '*.svg'); do python3 -I -c 'import sys,xml.dom.minidom as m; m.parse(sys.argv[1])' "$f" 2>/dev/null || bad="$bad $f"; done
+  assert_eq "" "$bad" "malformed JSON/XML/SVG"
+}
+test_dashboards_have_the_fixed_ids_drift_sh_looks_up() {
+  require_cmd python3 || return 0
+  local f uid
+  for f in performance logs; do
+    uid=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["uid"])' monitoring/grafana/dashboards/$f.json)
+    assert_eq "hs-$f" "$uid" "dashboard uid of $f.json (drift.sh checks hs-performance and hs-logs)"
+  done
+}
+test_systemd_units_have_the_required_sections() {
+  local f bad=""
+  for f in systemd-user/*.service host/system/*.service host/kodi/kodi-appliance.service; do grep -q '^\[Service\]' "$f" && grep -q '^ExecStart=' "$f" || bad="$bad $f"; done
+  for f in systemd-user/*.timer host/system/*.timer; do grep -q '^\[Timer\]' "$f" && grep -qE '^(OnCalendar|OnBootSec|OnUnitActiveSec)=' "$f" || bad="$bad $f"; done
+  assert_eq "" "$bad" "unit files missing [Service]/ExecStart or [Timer]/schedule"
+}
+test_kodi_sudoers_allows_only_the_two_console_switches() {
+  # the kodi user may switch to the text console and back, and do nothing else as root
+  local rules; rules=$(grep -vE '^\s*(#|$)' host/kodi/kodi-debug.sudoers)
+  assert_eq 'kodi ALL=(root) NOPASSWD: /usr/bin/chvt 2, /usr/bin/chvt 7' "$rules" "the whole sudoers rule"
+  assert_not_contains "$rules" '*' "no wildcards"
+  if command -v visudo >/dev/null 2>&1; then visudo -cf host/kodi/kodi-debug.sudoers >/dev/null 2>&1 || _fail "visudo rejects the sudoers rule"; fi
+}
+test_kodi_service_runs_the_installed_launcher() {
+  assert_file_has host/kodi/kodi-appliance.service 'ExecStart=/usr/local/lib/kodi-appliance/run-kodi'
+  assert_file_has host/kodi/kodi-appliance.service 'Restart=always'
+  assert_file_has host/kodi/kodi-appliance.service 'User=kodi'
+  assert_file_has scripts/setup-kodi.sh 'run-kodi'
+}
+test_networkd_dropin_keeps_netplans_command() {
+  # replacing ExecStart would drop netplan's own --any --dns -o routable -i <nic> and break normal boots; the drop-in may only cap the wait
+  assert_file_lacks host/kodi/networkd-wait-online.conf 'ExecStart' "must not replace the wait command"
+  assert_file_has host/kodi/networkd-wait-online.conf 'TimeoutStartSec=15'
+  assert_file_has host/kodi/networkd-wait-online.conf 'KillSignal=SIGKILL'
+}
+test_kodi_keymap_binds_the_debug_terminal_and_stepping() {
+  assert_file_has host/kodi/appliance-remote.xml 'debug-terminal.py'
+  assert_file_has host/kodi/appliance-remote.xml 'StepBack'
+  assert_file_has host/kodi/appliance-remote.xml 'StepForward'
+}
+test_kodi_settings_keep_exposure_services_off() {
+  local s
+  for s in services.wsdiscovery services.zeroconf services.esenabled; do
+    grep -A0 "id=\"$s\"" host/kodi/guisettings-appliance.xml | grep -q '>false<' || _fail "$s must be false in guisettings-appliance.xml"
+  done
+}
+
+# ---- documentation ------------------------------------------------------------------------------------------------------------
+test_markdown_links_between_files_resolve() {
+  local f link target bad=""
+  for f in README.md AGENTS.md CLAUDE.md $(tracked 'docs/*.md'); do
+    [ -f "$f" ] || continue
+    while read -r link; do
+      case "$link" in http*|mailto:*|'#'*|'') continue ;; esac
+      target="${link%%#*}"; target="${target%% *}"
+      [ -e "$(dirname "$f")/$target" ] || bad="$bad $f->$link"
+    done < <(grep -oE '\]\([^)]+\)' "$f" | sed 's/^](//; s/)$//')
+  done
+  assert_eq "" "$bad" "links to files that do not exist"
+}
+
+run_tests "$@"
