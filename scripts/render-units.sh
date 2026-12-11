@@ -16,7 +16,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --units) units_dir="$2"; shift ;; --dest) dest="$2"; shift ;; *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;; esac; shift
 done
 # shellcheck source=../lib/config.sh
-. "$here/../lib/config.sh" && hs_config_load host services || exit 1
+. "$here/../lib/config.sh" && hs_config_load host services network || exit 1
 # shellcheck source=../lib/render.sh
 . "$here/../lib/render.sh"
 hs_services_validate "$units_dir" || exit 1

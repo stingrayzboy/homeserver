@@ -19,6 +19,8 @@ hs_units_in() { local f; for f in "$1"/*.container; do [ -f "$f" ] && basename "
 hs_render_dropin() {
   local qdir="$1" u="$2" f="$1/$2.container" args rest base_args want mem cpus body="" has_au wants_au
   [ -f "$f" ] || { echo "render: no unit $f" >&2; return 1; }
+  # a unit with no SVC_ settings (an optional one) is not ours to change: its own limits and ports stay as they are
+  local kk; kk="SVC_$(printf '%s' "$u" | tr 'a-z-' 'A-Z_')_MEMORY_MAX"; [ -n "${!kk+x}" ] || return 0
   args="$(sed -n 's/^PodmanArgs=//p' "$f" | tr '\n' ' ')"
   # the renderer owns the limits; any other PodmanArgs in a tracked unit would be lost by "reset, then set", so refuse rather than drop it
   rest="$(printf '%s' "$args" | sed -E 's/--memory=[^ ]+//g; s/--memory-swap=[^ ]+//g; s/--cpus=[^ ]+//g; s/[[:space:]]+//g')"
@@ -29,6 +31,22 @@ hs_render_dropin() {
   if [ "$want" != "$base_args" ]; then
     body="${body}PodmanArgs=${_HS_NL}"; [ -z "$want" ] || body="${body}PodmanArgs=$want${_HS_NL}"
   fi
+  # the web port: rewrite the host side of the unit's own PublishPort line and keep every other published port as it is (reset, then set)
+  local pinfo pvar cport want_p spec proto cont rest host ip line out="" pchanged=0
+  pinfo="$(_hs_port_for "$u")"
+  if [ -n "$pinfo" ]; then
+    set -- $pinfo; pvar="$1"; cport="$2"; want_p="${!pvar}"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      spec="${line#PublishPort=}"; proto=""; case "$spec" in */*) proto="/${spec#*/}"; spec="${spec%%/*}" ;; esac
+      cont="${spec##*:}"; rest="${spec%:*}"; host="${rest##*:}"; ip=""; case "$rest" in *:*) ip="${rest%:*}:" ;; esac
+      if [ "$cont" = "$cport" ] && [ -z "$proto" ] && [ -n "$want_p" ] && [ "$host" != "$want_p" ]; then host="$want_p"; pchanged=1; fi
+      out="${out}PublishPort=${ip}${host}:${cont}${proto}${_HS_NL}"
+    done <<EOF2
+$(sed -n '/^PublishPort=/p' "$f")
+EOF2
+    [ "$pchanged" = 0 ] || body="${body}PublishPort=${_HS_NL}${out}"
+  fi
   has_au=0; grep -q '^AutoUpdate=registry' "$f" && has_au=1
   wants_au=0; _hs_words_have "${UPDATE_UNITS:-}" "$u" && wants_au=1
   if [ "$wants_au" = 1 ] && [ "$has_au" = 0 ]; then body="${body}AutoUpdate=registry${_HS_NL}"
@@ -38,6 +56,29 @@ hs_render_dropin() {
 }
 _HS_NL="
 "
+
+# _hs_port_for UNIT: "SETTING CONTAINER_PORT" for the units whose web port is a setting (none for the monitoring plumbing)
+_hs_port_for() {
+  case "$1" in
+    jellyfin) echo "PORT_JELLYFIN 8096" ;; immich-server) echo "PORT_IMMICH 2283" ;; nextcloud) echo "PORT_NEXTCLOUD 80" ;; grafana) echo "PORT_GRAFANA 3000" ;;
+  esac
+}
+
+# hs_optional_units ROOT: the optional services to install, one per line, each once: SERVICES_OPTIONAL plus the older local file ROOT/optional/enabled
+hs_optional_units() {
+  local root="$1" n seen=" "
+  { for n in ${SERVICES_OPTIONAL:-}; do echo "$n"; done
+    if [ -f "$root/optional/enabled" ]; then sed -e 's/#.*//' "$root/optional/enabled" | awk 'NF {print $1}'; fi
+  } | while read -r n; do case "$seen" in *" $n "*) continue ;; esac; seen="$seen$n "; echo "$n"; done
+  return 0
+}
+
+# hs_optional_validate ROOT: every optional name needs ROOT/optional/<name>.container; prints what is wrong
+hs_optional_validate() {
+  local root="$1" n bad=0
+  for n in $(hs_optional_units "$root"); do [ -f "$root/optional/$n.container" ] || { echo "config: optional service \"$n\" (SERVICES_OPTIONAL or optional/enabled) has no optional/$n.container" >&2; bad=1; }; done
+  return $bad
+}
 
 # hs_services_validate QDIR: every name in SERVICES_ENABLED and UPDATE_UNITS must be a unit in QDIR; prints what is wrong
 hs_services_validate() {

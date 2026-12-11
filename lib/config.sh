@@ -7,7 +7,7 @@
 #   - a line is blank, a # comment, or KEY=value (KEY: capitals, digits, _). A value is bare (letters, digits and . _ / : @ % + , = ~ -) or in
 #     double quotes with no ", $, backtick or backslash inside. A leading $HOME/ or ~/ becomes the home folder; nothing else is expanded.
 #   - config/<group>.example.conf holds the defaults AND is the schema: a key that is not there is refused (it catches typos), and the comment at
-#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent cpus, "enum a|b|c", or list.
+#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent cpus port, "enum a|b|c", or list.
 #     A key whose default is empty is optional (it may be set to empty); so is one whose comment ends in the word optional (for example
 #     "# size optional": the default is a limit, and an empty value means no limit).
 #   - keys that look like secrets (PASSWORD SECRET TOKEN KEY CREDENTIAL) are refused unless they end in _FILE, _PATH or _DIR.
@@ -20,7 +20,7 @@ HS_CFG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_CFG_DEFAULTS_DIR:=$HS_CFG_LIB_DIR/../config}"      # where the *.example.conf files are (tests point it elsewhere)
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"        # this machine's settings, outside the checkout
 : "${HS_CFG_LOCAL_DIR:=$HS_CFG_DEFAULTS_DIR/local}"        # this checkout's settings (gitignored)
-: "${HS_CFG_GROUPS:=host storage backup services}"
+: "${HS_CFG_GROUPS:=host storage backup services network}"
 
 HS_CFG_ERRORS=""; HS_CFG_WARNINGS=""; HS_CFG_ASSIGNED=" "; HS_CFG_KEYS=""
 _HS_CFG_TAB=$'\037'; _HS_CFG_NL="
@@ -44,6 +44,7 @@ _hs_cfg_type_ok() {
     duration) [[ $v =~ ^[0-9]+(s|sec|m|min|h|d|w)$ ]] && return 0; _HS_CFG_WHY="must be a duration such as 30d, 720h or 10min" ;;
     percent) [[ $v =~ ^[0-9]{1,3}%$ ]] && [ "$((10#${v%\%}))" -le 100 ] && return 0; _HS_CFG_WHY="must be a percentage from 0% to 100%, such as 10%" ;;
     cpus) [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]] && [ "$(awk -v x="$v" 'BEGIN { print (x > 0) }')" = 1 ] && return 0; _HS_CFG_WHY="must be a number of CPUs above 0, such as 2 or 0.5" ;;
+    port) [[ $v =~ ^[0-9]+$ ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 65535 ] && return 0; _HS_CFG_WHY="must be a port number from 1 to 65535" ;;
     hostname) [[ $v =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && return 0; _HS_CFG_WHY="must be a host name (letters, digits, dots, hyphens)" ;;
     target) [[ $v =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] && return 0; _HS_CFG_WHY="must look like user@address" ;;
     addr)
@@ -150,6 +151,14 @@ _hs_cfg_rules() {
   fi
   for k in RETAIN_DAILY RETAIN_WEEKLY RETAIN_MONTHLY BACKUP_GUARD_INTERVAL VERIFY_SAMPLE; do
     if [ -n "${!k:-}" ] && [ "${!k}" = 0 ]; then why="$k must be at least 1"; fi
+  done
+  # the web ports must differ from each other and from the ports the rest of the stack uses (Prometheus 9090, node-exporter 9100, Loki 3100,
+  # Alloy 12345, Jellyfin discovery 7359, Cockpit 9091, SSH 22, Samba 139 and 445)
+  local seen=" " pk pv; for pk in PORT_JELLYFIN PORT_IMMICH PORT_NEXTCLOUD PORT_GRAFANA; do
+    pv="${!pk:-}"; [ -n "$pv" ] || continue; pv=$((10#$pv))
+    case " 9090 9091 9100 3100 12345 7359 22 139 445 " in *" $pv "*) why="$pk=$pv is a port the stack already uses (Prometheus 9090, Cockpit 9091, node-exporter 9100, Loki 3100, Alloy 12345, Jellyfin discovery 7359, SSH 22, Samba 139/445)" ;; esac
+    case "$seen" in *" $pv "*) why="$pk=$pv is already used by another web port setting" ;; esac
+    seen="$seen$pv "
   done
   if [ -n "$why" ]; then echo "config: $why" >&2; return 1; fi
   return 0

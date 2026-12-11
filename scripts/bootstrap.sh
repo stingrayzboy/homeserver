@@ -19,9 +19,11 @@ done
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 cd "$(dirname "$0")/.."
 # the settings (scripts/config.sh show); a mistake in a settings file stops here, before anything is changed
-. lib/config.sh && hs_config_load host storage backup services || exit 1
+. lib/config.sh && hs_config_load host storage backup services network || exit 1
 . lib/render.sh
 hs_services_validate quadlet || exit 1      # a service name that does not exist, or none at all: stop before anything is changed
+hs_optional_validate . || exit 1
+opt_units=$(hs_optional_units . | tr '\n' ' ')   # SERVICES_OPTIONAL and the older optional/enabled file
 say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
 # A test run with another HOME must not touch the real systemd or start anything.
@@ -71,12 +73,20 @@ U="$HOME/.config/containers/systemd"; mkdir -p "$U"
 # copy only the files whose content differs, so running this again does not touch unchanged units: a newer file time makes drift.sh say
 # "started before its unit file changed: restart it" for every container. Never touches the *.d drop-in folders.
 for f in quadlet/*; do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
+for n in $opt_units; do cmp -s "optional/$n.container" "$U/$n.container" 2>/dev/null || cp "optional/$n.container" "$U/"; echo "  optional service installed: $n"; done
 # the drop-ins that carry your settings (limits, which units update themselves): none with the default settings; see scripts/config.sh show
 scripts/render-units.sh apply --units quadlet --dest "$U" || exit 1
 D="$U/jellyfin.container.d"
 if [ ! -e "$D/10-local.conf" ]; then
-  mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP/$address/g" "$D/10-local.conf"
-  echo "  Jellyfin will announce itself as http://$address:8096"
+  mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP:8096/$address:$PORT_JELLYFIN/g; s/SERVER_IP/$address/g" "$D/10-local.conf"
+  echo "  Jellyfin will announce itself as http://$address:$PORT_JELLYFIN"
+else
+  # the file is yours and is never rewritten, except for the port when PORT_JELLYFIN changed: only that number, only on that line
+  cur=$(sed -n 's/^Environment=JELLYFIN_PublishedServerUrl=http:\/\/[^:]*:\([0-9]*\).*/\1/p' "$D/10-local.conf" | head -1)
+  if [ -n "$cur" ] && [ "$cur" != "$PORT_JELLYFIN" ]; then
+    sed -i -E "s#^(Environment=JELLYFIN_PublishedServerUrl=http://[^:]+):[0-9]+#\1:$PORT_JELLYFIN#" "$D/10-local.conf"
+    echo "  Jellyfin now announces port $PORT_JELLYFIN (was $cur) in $D/10-local.conf"
+  fi
 fi
 # HOST_GPU: auto = use the GPU if there is one (never NVIDIA: it needs extra steps), none = add nothing, intel or amd = add it when the device exists
 gpu="$HOST_GPU"
@@ -110,10 +120,10 @@ for f in $(grep -h '^EnvironmentFile=%h/' quadlet/*.container | sed 's/^Environm
 if [ "$start" = 1 ]; then
   say "Downloading images (about 7 GB the first time) and starting"
   want_units=$(hs_services_closure quadlet "$SERVICES_ENABLED")   # the services you enabled and what they need (their database and cache)
-  imgs=$(for u in $want_units; do sed -n 's/^Image=//p' "$U/$u.container"; done | sort -u); n=$(echo "$imgs" | wc -l | tr -d ' '); i=0
+  imgs=$(for u in $want_units $opt_units; do sed -n 's/^Image=//p' "$U/$u.container"; done | sort -u); n=$(echo "$imgs" | wc -l | tr -d ' '); i=0
   for img in $imgs; do i=$((i+1)); echo "  [$i/$n] downloading ${img%%@*}"; podman pull -q "$img" >/dev/null || { echo "  FAILED to download $img: check your internet connection and run this script again." >&2; exit 1; }; done
   # shellcheck disable=SC2086
-  systemctl --user start $SERVICES_ENABLED
+  systemctl --user start $SERVICES_ENABLED $opt_units
   if [ -n "$UPDATE_UNITS" ]; then upd="$UPDATE_UNITS will update itself weekly (Sunday 04:00); the others stay on their pinned versions"; else upd="no service is set to update itself (UPDATE_UNITS)"; fi
   systemctl --user enable --now podman-auto-update.timer && echo "  $upd" || echo "  NOTE: could not switch on the weekly update timer: systemctl --user enable --now podman-auto-update.timer"
   echo "  started. Waiting for them to become healthy (up to 5 minutes)..."

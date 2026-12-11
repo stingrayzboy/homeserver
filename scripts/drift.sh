@@ -16,7 +16,8 @@
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
 # Any differing text is shown with secret-looking values masked.
 set -euo pipefail
-. "$(dirname "$0")/../lib/config.sh" && hs_config_load host || exit 1   # the settings: scripts/config.sh show
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load host services || exit 1   # the settings: scripts/config.sh show
+. "$(dirname "$0")/../lib/render.sh"
 HOST="$HOMESERVER"
 [ -n "$HOST" ] || { echo "$0: set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50 (or HOMESERVER=... in ~/.config/homeserver/host.conf)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -33,7 +34,7 @@ sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' 
 head1 "1. Container units (quadlet/)"
 # the wanted units: quadlet/ plus the optional ones you switched on in optional/enabled (same rule as deploy.sh)
 mkdir -p "$tmp/want"; cp -a quadlet/. "$tmp/want/"
-if [ -f optional/enabled ]; then while read -r n _; do case "$n" in ''|'#'*) continue ;; esac; [ -f "optional/$n.container" ] && cp "optional/$n.container" "$tmp/want/"; done < optional/enabled; fi
+for n in $(hs_optional_units .); do [ -f "optional/$n.container" ] && cp "optional/$n.container" "$tmp/want/"; done
 rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
 # Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards once.
 diff -ru "$tmp/want" "$tmp/quadlet" > "$tmp/diff.raw" || true
@@ -136,13 +137,15 @@ if systemctl list-unit-files cockpit.socket --no-pager 2>/dev/null | grep -q coc
   else echo "BAD|Cockpit is installed but not on port 9091 (it must not take 9090 from Prometheus): see README, a web console"; fi
 fi
 echo "HEAD|6. Grafana"
-if ! curl -fs -m5 http://127.0.0.1:3000/api/health >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:3000"; else
-RD="$rd" python3 - <<'PY'
+gport=$(bash "$rd/scripts/config.sh" get PORT_GRAFANA 2>/dev/null)   # the server's own setting for Grafana's port
+if [ -z "$gport" ]; then echo "SKIP|cannot read PORT_GRAFANA from the server's settings"
+elif ! curl -fs -m5 "http://127.0.0.1:$gport/api/health" >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:$gport"; else
+RD="$rd" GPORT="$gport" python3 - <<'PY'
 import json,subprocess,os
 rd=os.environ["RD"]
 pw=[l.split("=",1)[1].strip() for l in open(os.path.expanduser("~/homeserver/appdata/grafana/grafana.env")) if l.startswith("GF_SECURITY_ADMIN_PASSWORD=")][0]
 def g(path):
-    r=subprocess.run(["curl","-K","-","-s","-m15","http://127.0.0.1:3000"+path],input='user = "admin:%s"\n'%pw,capture_output=True,text=True)
+    r=subprocess.run(["curl","-K","-","-s","-m15","http://127.0.0.1:"+os.environ["GPORT"]+path],input='user = "admin:%s"\n'%pw,capture_output=True,text=True)
     return json.loads(r.stdout)
 def sig(d): return sorted((p.get("title",""),json.dumps([t.get("expr") for t in p.get("targets",[])]),json.dumps(p.get("gridPos"),sort_keys=True)) for p in d["panels"])
 for uid,f in (("hs-performance","performance"),("hs-logs","logs")):
@@ -181,7 +184,8 @@ if [ ! -x ~/homelab/backup/backup.sh ]; then echo "SKIP|no backup is set up here
 fi
 REMOTE
 # the renderer goes along (one tar stream), so the server can check its own drop-ins against its own settings
-tar -cf - lib config/*.example.conf quadlet scripts/render-units.sh | ssh "$HOST" "tar -xf - -C $rdir"
+tar -cf - lib config/*.example.conf quadlet scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
+  || echo "(could not send the renderer to the server: the drop-in check will say so)" >&2
 scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"
 ssh "$HOST" "bash $rdir/remote.sh $rdir; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }
 while IFS='|' read -r kind text; do

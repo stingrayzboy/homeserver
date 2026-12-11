@@ -9,6 +9,7 @@ setup() {
       *visudo*) [ -n "$VISUDO_FAIL" ] && exit 1 ;;
       "test -e"*) exit "${KODI_SETTINGS_EXIST:-1}" ;;
       "test -d"*) exit "${KODI_REPO_EXIST:-1}" ;;
+      "grep -q"*) exit "${KODI_MARK_EXISTS:-1}" ;;
       "-u kodi curl"*) [ -n "$CURL_FAIL" ] && exit 22 ;;
     esac; exit 0'
   stub id 'if [ "$1" = -u ]; then echo "${FAKE_UID:-1000}"; elif [ "$1" = kodi ]; then exit "${KODI_USER_EXISTS:-1}"; else exec /usr/bin/id "$@"; fi'
@@ -18,7 +19,7 @@ setup() {
 }
 # The script asks the real file system whether /etc/default/kodi-appliance exists (no sudo), so on a box that already has Kodi set up the answer
 # would depend on the machine. Run a copy that asks about a sandbox file instead; everything else is unchanged.
-sk() { sed "s#\[ ! -e /etc/default/kodi-appliance \]#[ ! -e \"$SB/kodi-appliance.default.exists\" ]#" "$SK" > "$SB/setup-kodi.sh"; run bash "$SB/setup-kodi.sh" "$@"; }
+sk() { [ -d "${FAKE:-/nonexistent}/lib" ] || mkrepo; sed "s#\[ ! -e /etc/default/kodi-appliance \]#[ ! -e \"$SB/kodi-appliance.default.exists\" ]#" "$SK" > "$FAKE/scripts/setup-kodi.sh"; run bash "$FAKE/scripts/setup-kodi.sh" "$@"; }
 
 test_help_and_unknown_option() {
   require_linux || return 0; setup; sk --help; assert_rc 0; assert_out "--no-autostart"; assert_out "--vm"; assert_out "--undo"
@@ -96,5 +97,18 @@ test_undo_removes_the_service_and_nothing_else() {
 }
 test_warns_when_jellyfin_is_not_running_but_carries_on() {
   require_linux || return 0; setup; stub podman 'echo something-else'; sk; assert_rc 0; assert_out "the jellyfin container is not running"
+}
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- the Jellyfin port (phase 2b) ----
+test_with_the_default_port_the_defaults_file_gets_no_jellyfin_address() {
+  require_linux || return 0; setup; sk; assert_rc 0; assert_not_called 'JELLYFIN_URL'; assert_not_called 'sed -i'
+}
+test_a_different_jellyfin_port_is_written_for_the_start_script_and_marked() {
+  require_linux || return 0; setup; usercfg network 'PORT_JELLYFIN=8920'; sk; assert_rc 0; assert_out "Kodi's start script will wait for Jellyfin on port 8920"
+  assert_called 'tee -a /etc/default/kodi-appliance'; assert_file_has "$CALLS" 'sed -i /^# set by setup-kodi.sh from PORT_JELLYFIN/,+1d /etc/default/kodi-appliance'
+}
+test_going_back_to_the_default_port_takes_the_line_out_again() {
+  require_linux || return 0; setup; export KODI_MARK_EXISTS=0; sk; assert_rc 0; assert_out "Jellyfin is back on its usual port: the JELLYFIN_URL line was removed"
 }
 run_tests "$@"

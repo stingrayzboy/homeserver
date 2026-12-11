@@ -8,6 +8,7 @@
 #   scripts/setup-kodi.sh --undo          stop and remove the services; the kodi user and its settings stay
 # Safe to run again. It asks for sudo for the system parts only.
 set -euo pipefail
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load network || exit 1   # the settings: scripts/config.sh show
 autostart=1; vm=0; undo=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -74,6 +75,13 @@ if [ "$vm" = 1 ]; then
     echo "  VM mode: no display adapter, so a virtual (invisible) 1080p monitor"
   fi
 elif [ ! -e /etc/default/kodi-appliance ]; then sudo install -m 644 "$K/kodi-appliance.default" /etc/default/kodi-appliance; fi
+# Kodi's start script waits for Jellyfin at JELLYFIN_URL (default http://127.0.0.1:<the shipped port>). Only when PORT_JELLYFIN differs from the shipped
+# default is a line written; it is marked, so it can be taken out again if the port goes back. The Jellyfin add-on's own server address, inside Kodi, is yours to change.
+mark="# set by setup-kodi.sh from PORT_JELLYFIN"; defport=$(sed -n 's/^PORT_JELLYFIN=\([0-9]*\).*/\1/p' config/network.example.conf)
+if [ "$PORT_JELLYFIN" != "$defport" ]; then
+  sudo sed -i "/^$mark/,+1d" /etc/default/kodi-appliance; printf '%s\nJELLYFIN_URL=http://127.0.0.1:%s\n' "$mark" "$PORT_JELLYFIN" | sudo tee -a /etc/default/kodi-appliance >/dev/null
+  echo "  Kodi's start script will wait for Jellyfin on port $PORT_JELLYFIN (the add-on inside Kodi needs the new address typed in once)"
+elif sudo grep -q "^$mark" /etc/default/kodi-appliance 2>/dev/null; then sudo sed -i "/^$mark/,+1d" /etc/default/kodi-appliance; echo "  Jellyfin is back on its usual port: the JELLYFIN_URL line was removed"; fi
 sudo rm -f /etc/systemd/system/kodi-appliance.service.d/vm.conf   # old VM-only workaround, now part of run-kodi
 # Without a network cable, boot waits the full 2 minutes for "network online", which also holds back Jellyfin and Kodi. Cap it at 15 s.
 if systemctl cat systemd-networkd-wait-online.service >/dev/null 2>&1; then

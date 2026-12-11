@@ -69,4 +69,13 @@ test_a_service_that_does_not_exist_is_refused() {
   usercfg services 'SERVICES_ENABLED="plex"'; world 13 11; run bash "$C"; assert_rc 1; assert_err 'SERVICES_ENABLED lists "plex"'
 }
 
+# ---- ports from the settings (phase 2b) ----
+test_the_web_pages_are_asked_on_the_ports_in_the_settings() {
+  usercfg network 'PORT_JELLYFIN=8920' 'PORT_GRAFANA=3300'; world 13 11; run bash "$C"; assert_rc 0
+  assert_called 'curl .*http://127.0.0.1:8920/health'; assert_called 'curl .*http://127.0.0.1:3300/api/health'; assert_not_called 'curl .*:8096/'; assert_not_called 'curl .*:3000/'
+  assert_out "port 8920"; assert_out "http://192.168.1.50:8920 (Jellyfin), :2283 (Immich), :8081 (Nextcloud), :3300 (Grafana)."
+}
+test_a_page_that_does_not_answer_on_the_new_port_fails() {
+  usercfg network 'PORT_NEXTCLOUD=8443'; world 13 11 8443=502; run bash "$C"; assert_rc 1; assert_out "Nextcloud   port 8443  NOT YET (502)"
+}
 run_tests "$@"

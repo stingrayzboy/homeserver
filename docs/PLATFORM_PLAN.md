@@ -239,6 +239,23 @@ unit would quietly break monitoring and the health check.
 - `apply` also prints the `systemctl --user restart` line for each service whose drop-in changed: a running container keeps its old limits until restarted,
   and a service is only restarted when its owner says so.
 
+#### Phase 2b, as built
+
+- **Ports.** `PORT_JELLYFIN`, `PORT_IMMICH`, `PORT_NEXTCLOUD`, `PORT_GRAFANA` in the new `config/network.example.conf` (type `port`, 1 to 65535). The
+  renderer rewrites only the host side of the unit's own `PublishPort=` and re-emits every other published port unchanged (Jellyfin keeps its discovery
+  port `7359/udp`), as one reset-then-set drop-in that shares the file with any limit for that unit. The loader refuses a port that two settings share or
+  that the stack already uses (Prometheus 9090, Cockpit 9091, node-exporter 9100, Loki 3100, Alloy 12345, Jellyfin discovery 7359, SSH, Samba).
+  What follows a port: `check.sh` (the pages it asks, and the address it prints), the Jellyfin announce URL in `10-local.conf` (a new file gets the port;
+  an existing file, which is yours, has only the port on that one line changed, and a note says so), `drift.sh`'s Grafana checks (the port is read from
+  the server's own settings), and the Kodi box's Jellyfin address (`setup-kodi.sh` writes a marked `JELLYFIN_URL` line only when the port differs from the
+  shipped one, and removes it when the port goes back). The Jellyfin add-on's own server address, inside Kodi, cannot be set from a script: it is typed once.
+- **Left out on purpose:** `PORT_PROMETHEUS`, `PORT_LOKI`, `PORT_ALLOY`. They are the monitoring stack's plumbing: Prometheus scrapes Alloy on 12345 and
+  Grafana reads Prometheus on 9090 and Loki on 3100 through provisioned files, so moving them means rendering those files too. Their *exposure* (which
+  address they listen on) is phase 3.
+- **`SERVICES_OPTIONAL`** replaces the local `optional/enabled` file; the file is still read and the two are merged, each name once, so nothing that worked
+  stops working. `bootstrap.sh` now installs, pulls and starts the listed optional units (`deploy.sh` and `drift.sh` already knew about them). A unit
+  with no `SVC_` settings, which is what every optional unit is, is never given a drop-in. Taking a name out of the list does not remove the installed unit.
+
 ### Phase 2: configuration reaches the units
 
 - `bootstrap.sh` renders **drop-ins** from the config into `~/.config/containers/systemd/<unit>.container.d/50-config.conf`: published ports,
