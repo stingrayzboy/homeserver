@@ -256,6 +256,27 @@ unit would quietly break monitoring and the health check.
   stops working. `bootstrap.sh` now installs, pulls and starts the listed optional units (`deploy.sh` and `drift.sh` already knew about them). A unit
   with no `SVC_` settings, which is what every optional unit is, is never given a drop-in. Taking a name out of the list does not remove the installed unit.
 
+#### Phase 3, as built
+
+- **Schedules.** `UPDATE_SCHEDULE`, `UPDATE_RANDOM_DELAY` (services) and `BACKUP_SCHEDULE`, `BACKUP_RANDOM_DELAY`, `VERIFY_SCHEDULE` (backup). A timer whose
+  schedule differs from the tracked one gets `<timer>.timer.d/zz-config.conf` (reset `OnCalendar=`, then set; the delay only where it is a setting). The file
+  is called `zz-config.conf` because systemd reads drop-ins in name order and the tracked update schedule is `schedule.conf`: a name that sorted earlier would
+  lose. A timer is looked after only where it is installed (the update timer once `bootstrap.sh` has put its schedule there; the backup timers once
+  `setup-backup.sh` has). The calendar type is checked with `systemd-analyze calendar` when the machine has it.
+- **Who may reach a port.** `EXPOSE_JELLYFIN`, `_IMMICH`, `_NEXTCLOUD`, `_GRAFANA`, `_LOKI`, `_ALLOY` = `lan` (all networks, what the units always did),
+  `localhost`, or `tailscale` (the machine's Tailscale address; no address is an error). It applies to every port the service publishes, and shares the one
+  `PublishPort` reset-then-set with `PORT_*`. Loki and Alloy default to `localhost`, as their units already said. `check.sh` and `drift.sh` ask a
+  Tailscale-only service on its Tailscale address. Prometheus and node-exporter use host networking and are not covered.
+- **Monitoring policy.** `PROM_RETENTION` is the flag on the one `Exec=` line of the Prometheus unit (a drop-in carries the whole line with that flag
+  changed). `LOKI_RETENTION` and `SCRAPE_INTERVAL` live in two config files that `bootstrap.sh` copies: each now has one `# @SETTING` marker on the line that
+  holds the value, `render-units.sh install` fills it in (a file with the default settings is byte-identical to the one in git), and `drift.sh` no longer
+  compares those two files from the Mac but has the server compare its installed copies with its own settings. The new `promdur` type (15s, 30d, 720h, 1y)
+  is what Prometheus and Loki accept, which is narrower than the `duration` type (no `min`).
+- **`render-units.sh validate`** works everything out and writes nothing; `bootstrap.sh` runs it first, so a setting that cannot be met stops the run before
+  any file is changed.
+- **Not done:** `GPU_METRICS` (the GPU exporter's timer is still switched on by hand from the Extras page), exposure of the host-network units, and
+  **phase 4, the directory renames**, which the plan always called optional.
+
 ### Phase 2: configuration reaches the units
 
 - `bootstrap.sh` renders **drop-ins** from the config into `~/.config/containers/systemd/<unit>.container.d/50-config.conf`: published ports,

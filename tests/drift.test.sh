@@ -46,12 +46,12 @@ test_drop_in_folders_on_the_server_are_ignored() {
 }
 test_a_hand_copied_file_that_differs_is_drift_with_a_diff() {
   require_linux || return 0; setup; clean_sums; clean_remote
-  sed -i "s#^[0-9a-f]*  homelab/monitoring/prometheus/prometheus.yml#0000000000000000000000000000000000000000000000000000000000000000  homelab/monitoring/prometheus/prometheus.yml#" "$SB/remote.sums"
-  drift; assert_rc 1; assert_out "monitoring/prometheus.yml differs from ~/homelab/monitoring/prometheus/prometheus.yml"; assert_out "different text on the server"
+  sed -i "s#^[0-9a-f]*  homelab/monitoring/alloy.alloy#0000000000000000000000000000000000000000000000000000000000000000  homelab/monitoring/alloy.alloy#" "$SB/remote.sums"
+  drift; assert_rc 1; assert_out "monitoring/alloy.alloy differs from ~/homelab/monitoring/alloy.alloy"; assert_out "--- monitoring/alloy.alloy"
 }
 test_a_required_file_missing_on_the_server_is_drift() {
-  require_linux || return 0; setup; clean_sums; clean_remote; grep -v 'loki-config.yml' "$SB/remote.sums" > "$SB/s2" || true; echo "MISSING  homelab/monitoring/loki-config.yml" >> "$SB/s2"; mv "$SB/s2" "$SB/remote.sums"
-  drift; assert_rc 1; assert_out "monitoring/loki-config.yml: missing on the server"
+  require_linux || return 0; setup; clean_sums; clean_remote; grep -v 'alloy.alloy' "$SB/remote.sums" > "$SB/s2" || true; echo "MISSING  homelab/monitoring/alloy.alloy" >> "$SB/s2"; mv "$SB/s2" "$SB/remote.sums"
+  drift; assert_rc 1; assert_out "monitoring/alloy.alloy: missing on the server"
 }
 test_optional_files_that_are_absent_are_skipped_not_drift() {
   require_linux || return 0; setup; clean_sums; clean_remote; drift; assert_rc 0
@@ -105,14 +105,14 @@ usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s
 test_drift_sends_the_renderer_to_the_server_and_asks_it_to_check_its_own_drop_ins() {
   require_linux || return 0; setup; clean_sums; drift; assert_rc 0
   assert_called 'tar -xf - -C /tmp/rdir'; assert_file "$SB/remote.sh.sent"; assert_file_has "$SB/remote.sh.sent" 'render-units.sh" check --units "$rd/quadlet" --dest ~/.config/containers/systemd'
-  assert_file_has "$SB/remote.sh.sent" "Drop-ins that carry your settings"
+  assert_file_has "$SB/remote.sh.sent" "Files that carry your settings"
 }
 test_a_drop_in_that_does_not_match_the_servers_settings_is_drift() {
-  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Drop-ins that carry your settings (x)' 'BAD|grafana: its drop-in differs from the settings (/h/.config/containers/systemd/grafana.container.d/50-config.conf)' 'BAD|run scripts/bootstrap.sh to bring the drop-ins in line with the settings' > "$SB/remote.out"
+  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Files that carry your settings (x)' 'BAD|grafana: its drop-in differs from the settings (/h/.config/containers/systemd/grafana.container.d/50-config.conf)' 'BAD|run scripts/bootstrap.sh to bring the drop-ins in line with the settings' > "$SB/remote.out"
   drift; assert_rc 1; assert_out "grafana: its drop-in differs from the settings"; assert_out "✘"; assert_out "Drift found"
 }
 test_matching_drop_ins_are_a_pass() {
-  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Drop-ins that carry your settings (x)' 'OK|the drop-ins match the settings (13 units checked)' > "$SB/remote.out"; drift; assert_rc 0; assert_out "the drop-ins match the settings (13 units checked)"; assert_not_out "✘"
+  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Files that carry your settings (x)' 'OK|the drop-ins match the settings (13 units checked)' > "$SB/remote.out"; drift; assert_rc 0; assert_out "the drop-ins match the settings (13 units checked)"; assert_not_out "✘"
 }
 
 test_optional_units_named_in_the_setting_are_expected_on_the_server_too() {
@@ -120,7 +120,7 @@ test_optional_units_named_in_the_setting_are_expected_on_the_server_too() {
   assert_out "extra.container"; assert_out "✘" "a listed optional unit the server lacks must be drift"
 }
 test_the_grafana_checks_use_the_servers_own_port_setting() {
-  require_linux || return 0; setup; clean_sums; drift; assert_file_has "$SB/remote.sh.sent" 'scripts/config.sh" get PORT_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '127.0.0.1:$gport/api/health'
-  assert_file_lacks "$SB/remote.sh.sent" '127.0.0.1:3000'; assert_called 'tar -xf - -C /tmp/rdir'; assert_file_has "$FAKE/scripts/drift.sh" 'scripts/render-units.sh scripts/config.sh'
+  require_linux || return 0; setup; clean_sums; drift; assert_file_has "$SB/remote.sh.sent" 'scripts/config.sh" get PORT_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '$ghost:$gport/api/health'
+  assert_file_has "$SB/remote.sh.sent" 'EXPOSE_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '[ -n "$ghost" ] || ghost=127.0.0.1'; assert_file_lacks "$SB/remote.sh.sent" '127.0.0.1:3000'; assert_called 'tar -xf - -C /tmp/rdir'; assert_file_has "$FAKE/scripts/drift.sh" 'scripts/render-units.sh scripts/config.sh'
 }
 run_tests "$@"

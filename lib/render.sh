@@ -31,21 +31,34 @@ hs_render_dropin() {
   if [ "$want" != "$base_args" ]; then
     body="${body}PodmanArgs=${_HS_NL}"; [ -z "$want" ] || body="${body}PodmanArgs=$want${_HS_NL}"
   fi
-  # the web port: rewrite the host side of the unit's own PublishPort line and keep every other published port as it is (reset, then set)
-  local pinfo pvar cport want_p spec proto cont rest host ip line out="" pchanged=0
-  pinfo="$(_hs_port_for "$u")"
-  if [ -n "$pinfo" ]; then
-    set -- $pinfo; pvar="$1"; cport="$2"; want_p="${!pvar}"
+  # the published ports: the web port (a setting for four units) and who may reach them (EXPOSE_*, for six units). Every other published port of the
+  # unit is kept as it is, and the whole PublishPort list is reset and set again, because a drop-in would only add to it.
+  local pinfo pvar="" cport="" evar want_p="" spec proto cont rest host ip line out="" pchanged=0 want_ip="" have_expose=0
+  pinfo="$(_hs_port_for "$u")"; evar="$(_hs_expose_for "$u")"
+  if [ -n "$pinfo" ]; then set -- $pinfo; pvar="$1"; cport="$2"; want_p="${!pvar}"; fi
+  if [ -n "$evar" ]; then want_ip="$(hs_bind_ip "$evar")" || return 1; have_expose=1; fi
+  if [ -n "$pinfo" ] || [ "$have_expose" = 1 ]; then
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       spec="${line#PublishPort=}"; proto=""; case "$spec" in */*) proto="/${spec#*/}"; spec="${spec%%/*}" ;; esac
-      cont="${spec##*:}"; rest="${spec%:*}"; host="${rest##*:}"; ip=""; case "$rest" in *:*) ip="${rest%:*}:" ;; esac
-      if [ "$cont" = "$cport" ] && [ -z "$proto" ] && [ -n "$want_p" ] && [ "$host" != "$want_p" ]; then host="$want_p"; pchanged=1; fi
-      out="${out}PublishPort=${ip}${host}:${cont}${proto}${_HS_NL}"
+      cont="${spec##*:}"; rest="${spec%:*}"; host="${rest##*:}"; ip=""; case "$rest" in *:*) ip="${rest%:*}" ;; esac
+      if [ -n "$pvar" ] && [ "$cont" = "$cport" ] && [ -z "$proto" ] && [ -n "$want_p" ] && [ "$host" != "$want_p" ]; then host="$want_p"; pchanged=1; fi
+      if [ "$have_expose" = 1 ] && [ "$ip" != "$want_ip" ]; then ip="$want_ip"; pchanged=1; fi
+      out="${out}PublishPort=${ip:+$ip:}${host}:${cont}${proto}${_HS_NL}"
     done <<EOF2
 $(sed -n '/^PublishPort=/p' "$f")
 EOF2
     [ "$pchanged" = 0 ] || body="${body}PublishPort=${_HS_NL}${out}"
+  fi
+  # Prometheus: the retention is a flag on its one Exec= line; Exec= is a single value, so the drop-in carries the whole line with that flag changed
+  if [ "$u" = prometheus ] && [ -n "${PROM_RETENTION:-}" ]; then
+    local ex; ex="$(sed -n 's/^Exec=//p' "$f" | head -1)"
+    case "$ex" in
+      *"--storage.tsdb.retention.time="*)
+        local cur; cur="$(printf '%s' "$ex" | sed -n 's/.*--storage\.tsdb\.retention\.time=\([^ ]*\).*/\1/p')"
+        if [ "$cur" != "$PROM_RETENTION" ]; then body="${body}Exec=$(printf '%s' "$ex" | sed "s/--storage\.tsdb\.retention\.time=[^ ]*/--storage.tsdb.retention.time=$PROM_RETENTION/")${_HS_NL}"; fi ;;
+      *) echo "render: $f has no --storage.tsdb.retention.time flag to change" >&2; return 1 ;;
+    esac
   fi
   has_au=0; grep -q '^AutoUpdate=registry' "$f" && has_au=1
   wants_au=0; _hs_words_have "${UPDATE_UNITS:-}" "$u" && wants_au=1
@@ -62,6 +75,54 @@ _hs_port_for() {
   case "$1" in
     jellyfin) echo "PORT_JELLYFIN 8096" ;; immich-server) echo "PORT_IMMICH 2283" ;; nextcloud) echo "PORT_NEXTCLOUD 80" ;; grafana) echo "PORT_GRAFANA 3000" ;;
   esac
+}
+
+# _hs_expose_for UNIT: the setting that says who may reach this unit's published ports (none for the host-network units)
+_hs_expose_for() {
+  case "$1" in
+    jellyfin) echo EXPOSE_JELLYFIN ;; immich-server) echo EXPOSE_IMMICH ;; nextcloud) echo EXPOSE_NEXTCLOUD ;; grafana) echo EXPOSE_GRAFANA ;;
+    loki) echo EXPOSE_LOKI ;; alloy) echo EXPOSE_ALLOY ;;
+  esac
+}
+
+# hs_tailscale_ip: this machine's Tailscale IPv4 address, or return 1
+hs_tailscale_ip() { command -v tailscale >/dev/null 2>&1 || return 1; tailscale ip -4 2>/dev/null | head -1 | grep . ; }
+
+# hs_bind_ip SETTING: the address to publish on for lan (nothing), localhost (127.0.0.1) or tailscale (its address; an error if there is none)
+hs_bind_ip() {
+  case "${!1:-lan}" in
+    lan) return 0 ;; localhost) printf '127.0.0.1' ;;
+    tailscale) hs_tailscale_ip || { echo "config: $1=tailscale, but this machine has no Tailscale address (tailscale ip -4 printed none). Is Tailscale installed and up?" >&2; return 1; } ;;
+  esac
+}
+
+# hs_bind_host SETTING: where to reach a service from this machine: 127.0.0.1, unless it listens only on the Tailscale address
+hs_bind_host() { if [ "${!1:-lan}" = tailscale ]; then hs_tailscale_ip || printf '127.0.0.1'; else printf '127.0.0.1'; fi; }
+
+# hs_render_timer_dropin SYSTEMD_USER_DIR NAME: the drop-in for one timer when the schedule settings differ from the tracked timer (nothing otherwise)
+hs_render_timer_dropin() {
+  local dir="$1" name="$2" src sched delay="" dkey="" base_s base_d body=""
+  case "$name" in
+    podman-auto-update) src="$dir/podman-auto-update.timer.d/schedule.conf"; sched="$UPDATE_SCHEDULE"; delay="$UPDATE_RANDOM_DELAY"; dkey=1 ;;
+    homeserver-backup) src="$dir/homeserver-backup.timer"; sched="$BACKUP_SCHEDULE"; delay="$BACKUP_RANDOM_DELAY"; dkey=1 ;;
+    homeserver-backup-verify) src="$dir/homeserver-backup-verify.timer"; sched="$VERIFY_SCHEDULE" ;;
+    *) echo "render: no timer called $name" >&2; return 1 ;;
+  esac
+  [ -f "$src" ] || { echo "render: no tracked timer $src" >&2; return 1; }
+  base_s="$(sed -n 's/^OnCalendar=//p' "$src" | grep . | tail -1)"; base_d="$(sed -n 's/^RandomizedDelaySec=//p' "$src" | tail -1)"
+  [ "$sched" = "$base_s" ] || body="${body}OnCalendar=${_HS_NL}OnCalendar=$sched${_HS_NL}"
+  if [ -n "$dkey" ] && [ "$delay" != "$base_d" ]; then body="${body}RandomizedDelaySec=$delay${_HS_NL}"; fi
+  [ -n "$body" ] || return 0
+  printf '%s\n[Timer]\n%s' "$HS_RENDER_MARK" "$body"
+}
+
+# hs_render_file SRC: a config file with each "# @SETTING" line's value replaced by that setting (the tracked file holds the default and names the setting)
+hs_render_file() {
+  local line re='^([[:space:]]*[A-Za-z_]+:[[:space:]]*)([^[:space:]#]+)([[:space:]]*#[[:space:]]*@([A-Z_]+).*)$' name val
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ $line =~ $re ]]; then name="${BASH_REMATCH[4]}"; val="${!name:-}"; [ -n "$val" ] || val="${BASH_REMATCH[2]}"; printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$val" "${BASH_REMATCH[3]}"
+    else printf '%s\n' "$line"; fi
+  done < "$1"
 }
 
 # hs_optional_units ROOT: the optional services to install, one per line, each once: SERVICES_OPTIONAL plus the older local file ROOT/optional/enabled

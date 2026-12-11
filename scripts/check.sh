@@ -19,7 +19,8 @@ for t in jellyfin=$PORT_JELLYFIN:/health:Jellyfin immich-server=$PORT_IMMICH:/ap
   unit=${t%%=*}; t=${t#*=}
   hs_services_closure "$q" "$SERVICES_ENABLED" | grep -qx "$unit" || continue
   p=${t%%:*}; r=${t#*:}; path=${r%%:*}; name=${r#*:}
-  c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:$p$path")
+  ev=$(_hs_expose_for "$unit"); h=127.0.0.1; [ -z "$ev" ] || h=$(hs_bind_host "$ev")   # a service on only the Tailscale address is asked there
+  c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://$h:$p$path")
   [ "$c" = 200 ] && ok=OK || { ok="NOT YET"; bad=1; }
   printf '  %-11s port %-5s %s (%s)\n' "$name" "$p" "$ok" "$c"
   [ "$unit" = prometheus ] || open="${open:+$open, }${open:+:}$p ($name)"

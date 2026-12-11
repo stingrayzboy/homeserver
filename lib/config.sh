@@ -7,7 +7,7 @@
 #   - a line is blank, a # comment, or KEY=value (KEY: capitals, digits, _). A value is bare (letters, digits and . _ / : @ % + , = ~ -) or in
 #     double quotes with no ", $, backtick or backslash inside. A leading $HOME/ or ~/ becomes the home folder; nothing else is expanded.
 #   - config/<group>.example.conf holds the defaults AND is the schema: a key that is not there is refused (it catches typos), and the comment at
-#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent cpus port, "enum a|b|c", or list.
+#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent cpus port promdur, "enum a|b|c", or list.
 #     A key whose default is empty is optional (it may be set to empty); so is one whose comment ends in the word optional (for example
 #     "# size optional": the default is a limit, and an empty value means no limit).
 #   - keys that look like secrets (PASSWORD SECRET TOKEN KEY CREDENTIAL) are refused unless they end in _FILE, _PATH or _DIR.
@@ -20,7 +20,7 @@ HS_CFG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_CFG_DEFAULTS_DIR:=$HS_CFG_LIB_DIR/../config}"      # where the *.example.conf files are (tests point it elsewhere)
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"        # this machine's settings, outside the checkout
 : "${HS_CFG_LOCAL_DIR:=$HS_CFG_DEFAULTS_DIR/local}"        # this checkout's settings (gitignored)
-: "${HS_CFG_GROUPS:=host storage backup services network}"
+: "${HS_CFG_GROUPS:=host storage backup services network monitoring}"
 
 HS_CFG_ERRORS=""; HS_CFG_WARNINGS=""; HS_CFG_ASSIGNED=" "; HS_CFG_KEYS=""
 _HS_CFG_TAB=$'\037'; _HS_CFG_NL="
@@ -45,6 +45,7 @@ _hs_cfg_type_ok() {
     percent) [[ $v =~ ^[0-9]{1,3}%$ ]] && [ "$((10#${v%\%}))" -le 100 ] && return 0; _HS_CFG_WHY="must be a percentage from 0% to 100%, such as 10%" ;;
     cpus) [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]] && [ "$(awk -v x="$v" 'BEGIN { print (x > 0) }')" = 1 ] && return 0; _HS_CFG_WHY="must be a number of CPUs above 0, such as 2 or 0.5" ;;
     port) [[ $v =~ ^[0-9]+$ ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 65535 ] && return 0; _HS_CFG_WHY="must be a port number from 1 to 65535" ;;
+    promdur) [[ $v =~ ^[0-9]+(s|m|h|d|w|y)$ ]] && [ "$((10#${v%[smhdwy]}))" -ge 1 ] && return 0; _HS_CFG_WHY="must be a duration Prometheus and Loki understand: a number and s, m, h, d, w or y, such as 15s, 30d or 720h" ;;
     hostname) [[ $v =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && return 0; _HS_CFG_WHY="must be a host name (letters, digits, dots, hyphens)" ;;
     target) [[ $v =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] && return 0; _HS_CFG_WHY="must look like user@address" ;;
     addr)

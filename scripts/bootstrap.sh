@@ -19,10 +19,11 @@ done
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 cd "$(dirname "$0")/.."
 # the settings (scripts/config.sh show); a mistake in a settings file stops here, before anything is changed
-. lib/config.sh && hs_config_load host storage backup services network || exit 1
+. lib/config.sh && hs_config_load host storage backup services network monitoring || exit 1
 . lib/render.sh
 hs_services_validate quadlet || exit 1      # a service name that does not exist, or none at all: stop before anything is changed
 hs_optional_validate . || exit 1
+scripts/render-units.sh validate || exit 1   # a setting that cannot be met (for example Tailscale with no Tailscale address): stop now, before anything is changed
 opt_units=$(hs_optional_units . | tr '\n' ' ')   # SERVICES_OPTIONAL and the older optional/enabled file
 say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
@@ -61,8 +62,10 @@ podman unshare chown -R 10001:10001 "$L/loki"
 echo "  done"
 
 say "3/6 Configs and dashboards"
-install -m 644 monitoring/prometheus.yml "$L/prometheus/prometheus.yml"
-install -m 644 monitoring/loki-config.yml monitoring/alloy.alloy "$L/"
+# the two files that hold a setting (the scrape interval, Loki's retention) are filled in from your settings; only a changed file is written
+scripts/render-units.sh install monitoring/prometheus.yml "$L/prometheus/prometheus.yml" || exit 1
+scripts/render-units.sh install monitoring/loki-config.yml "$L/loki-config.yml" || exit 1
+install -m 644 monitoring/alloy.alloy "$L/"
 P="$L/grafana-provisioning"
 install -m 644 monitoring/grafana/provisioning/datasources/datasources.yml "$P/datasources/"
 install -m 644 monitoring/grafana/provisioning/dashboards/dashboards.yml monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$P/dashboards/"
@@ -75,7 +78,6 @@ U="$HOME/.config/containers/systemd"; mkdir -p "$U"
 for f in quadlet/*; do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
 for n in $opt_units; do cmp -s "optional/$n.container" "$U/$n.container" 2>/dev/null || cp "optional/$n.container" "$U/"; echo "  optional service installed: $n"; done
 # the drop-ins that carry your settings (limits, which units update themselves): none with the default settings; see scripts/config.sh show
-scripts/render-units.sh apply --units quadlet --dest "$U" || exit 1
 D="$U/jellyfin.container.d"
 if [ ! -e "$D/10-local.conf" ]; then
   mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP:8096/$address:$PORT_JELLYFIN/g; s/SERVER_IP/$address/g" "$D/10-local.conf"
@@ -105,6 +107,8 @@ else
 fi
 # the weekly auto-update schedule (Sunday 04:00 instead of daily); the timer itself is switched on when the services start, below
 T="$HOME/.config/systemd/user/podman-auto-update.timer.d"; mkdir -p "$T"; cp systemd-user/podman-auto-update.timer.d/schedule.conf "$T/"
+# now the drop-ins that carry your settings (limits, ports, who may reach a port, update units, Prometheus retention, timer schedules): none with the defaults
+scripts/render-units.sh apply --units quadlet --dest "$U" || exit 1
 echo "  done"
 
 say "5/6 Passwords"
