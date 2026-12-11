@@ -115,4 +115,12 @@ test_matching_drop_ins_are_a_pass() {
   require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Drop-ins that carry your settings (x)' 'OK|the drop-ins match the settings (13 units checked)' > "$SB/remote.out"; drift; assert_rc 0; assert_out "the drop-ins match the settings (13 units checked)"; assert_not_out "✘"
 }
 
+test_optional_units_named_in_the_setting_are_expected_on_the_server_too() {
+  require_linux || return 0; setup; echo 'Image=example/x:1' > "$FAKE/optional/extra.container"; usercfg services 'SERVICES_OPTIONAL="extra"'; drift
+  assert_out "extra.container"; assert_out "✘" "a listed optional unit the server lacks must be drift"
+}
+test_the_grafana_checks_use_the_servers_own_port_setting() {
+  require_linux || return 0; setup; clean_sums; drift; assert_file_has "$SB/remote.sh.sent" 'scripts/config.sh" get PORT_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '127.0.0.1:$gport/api/health'
+  assert_file_lacks "$SB/remote.sh.sent" '127.0.0.1:3000'; assert_called 'tar -xf - -C /tmp/rdir'; assert_file_has "$FAKE/scripts/drift.sh" 'scripts/render-units.sh scripts/config.sh'
+}
 run_tests "$@"

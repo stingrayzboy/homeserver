@@ -9,7 +9,8 @@
 # Machine-specific settings go in ~/.config/containers/systemd/<unit>.container.d/*.conf on the
 # server (see host/quadlet-overrides.example). Those folders are never touched or deleted here.
 set -euo pipefail
-. "$(dirname "$0")/../lib/config.sh" && hs_config_load host || exit 1   # the settings: scripts/config.sh show
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load host services || exit 1   # the settings: scripts/config.sh show
+. "$(dirname "$0")/../lib/render.sh"
 HOST="$HOMESERVER"
 [ -n "$HOST" ] || { echo "$0: set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50 (or HOMESERVER=... in ~/.config/homeserver/host.conf)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -21,13 +22,8 @@ RSYNC_Q=(--checksum --delete --exclude='*.d/' --exclude='*.d')
 # one name per line, each with an optional/<name>.container). Nothing optional is ever deployed unless you list it.
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 cp -a quadlet/. "$stage/"
-if [ -f optional/enabled ]; then
-  while read -r n _; do
-    case "$n" in ''|'#'*) continue ;; esac
-    [ -f "optional/$n.container" ] || { echo "optional/enabled lists '$n' but optional/$n.container does not exist" >&2; exit 1; }
-    cp "optional/$n.container" "$stage/"; echo "(optional service switched on: $n)"
-  done < optional/enabled
-fi
+hs_optional_validate . || exit 1
+for n in $(hs_optional_units .); do cp "optional/$n.container" "$stage/"; echo "(optional service switched on: $n)"; done
 
 echo "== changes (rsync dry run) =="
 changes=$(rsync -ain "${RSYNC_Q[@]}" "$stage/" "$HOST:$DEST_Q/" | grep -v -e '^\.' -e 'created directory' -e '^cd+++' || true)

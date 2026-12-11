@@ -236,4 +236,28 @@ test_the_gpu_setting_none_adds_nothing_and_a_forced_choice_says_when_there_is_no
   usercfg host 'HOST_GPU=turbo'; boot; assert_rc 1; assert_err "must be one of: auto|none|intel|amd"
 }
 
+# ---- ports and optional services (phase 2b) ----
+test_the_jellyfin_address_uses_the_port_setting_on_a_first_run() {
+  require_linux || return 0; setup; usercfg network 'PORT_JELLYFIN=8920'; boot; assert_rc 0; assert_out "Jellyfin will announce itself as http://192.168.1.50:8920"
+  assert_file_has "$(U)/jellyfin.container.d/10-local.conf" "JELLYFIN_PublishedServerUrl=http://192.168.1.50:8920"; assert_eq "jellyfin.container.d/50-config.conf " "$(dropins | tr ' ' '\n' | grep jellyfin | tr '\n' ' ')"
+  assert_file_has "$(U)/jellyfin.container.d/50-config.conf" "PublishPort=8920:8096"; assert_file_has "$(U)/jellyfin.container.d/50-config.conf" "PublishPort=7359:7359/udp"
+}
+test_a_changed_port_updates_only_the_port_in_an_existing_jellyfin_file() {
+  require_linux || return 0; setup; boot; assert_rc 0; local f="$(U)/jellyfin.container.d/10-local.conf"; echo "# my own line" >> "$f"; echo "Environment=MY_OWN=1" >> "$f"
+  usercfg network 'PORT_JELLYFIN=8920'; boot; assert_rc 0; assert_out "Jellyfin now announces port 8920 (was 8096)"
+  assert_file_has "$f" "JELLYFIN_PublishedServerUrl=http://192.168.1.50:8920"; assert_file_has "$f" "# my own line"; assert_file_has "$f" "Environment=MY_OWN=1"
+  boot; assert_not_out "Jellyfin now announces"; rm "$HOME/.config/homeserver/network.conf"; boot; assert_out "Jellyfin now announces port 8096 (was 8920)"; assert_eq "" "$(dropins | tr ' ' '\n' | grep jellyfin)"
+}
+test_an_optional_service_is_installed_pulled_and_started_with_the_rest() {
+  require_linux || return 0; live; printf '[Container]\nImage=example/extra:1\nContainerName=extra\n' > "$FAKE/optional/extra.container"; usercfg services 'SERVICES_OPTIONAL="extra"'; run bash "$B"; assert_rc 0
+  assert_out "optional service installed: extra"; assert_file "$(U)/extra.container"; assert_called 'podman pull -q example/extra:1'; assert_called '^systemctl --user start jellyfin .* alloy extra$'
+}
+test_the_older_optional_enabled_file_still_installs_the_unit_and_a_missing_one_stops_bootstrap() {
+  require_linux || return 0; setup; printf '[Container]\nImage=example/extra:1\n' > "$FAKE/optional/extra.container"; echo extra > "$FAKE/optional/enabled"; boot; assert_rc 0; assert_file "$(U)/extra.container"
+  echo ghost >> "$FAKE/optional/enabled"; rm -rf "$HOME/.config/containers"; boot; assert_rc 1; assert_err 'optional service "ghost"'; assert_no_file "$(U)"
+}
+test_an_optional_unit_keeps_its_own_limits_and_ports_whatever_the_settings_say() {
+  require_linux || return 0; setup; printf '[Container]\nImage=example/extra:1\nPodmanArgs=--memory=64m\nPublishPort=1234:1234\n' > "$FAKE/optional/extra.container"; usercfg services 'SERVICES_OPTIONAL="extra"'; boot; assert_rc 0
+  assert_no_file "$(U)/extra.container.d"
+}
 run_tests "$@"

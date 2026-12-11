@@ -4,7 +4,7 @@
 # What it expects follows SERVICES_ENABLED (scripts/config.sh show): those services and what they need (database, cache). With the default
 # settings that is 13 containers, 11 of them with a health check, and the five web pages.
 bad=0
-. "$(dirname "$0")/../lib/config.sh" && hs_config_load services || exit 1
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load services network || exit 1
 . "$(dirname "$0")/../lib/render.sh"
 q="$(cd "$(dirname "$0")/.." && pwd)/quadlet"
 hs_services_validate "$q" || exit 1
@@ -15,7 +15,7 @@ h=$(podman ps --format '{{.Status}}' | grep -c '(healthy)'); n=$(podman ps -q | 
 echo "containers: $n running, $h healthy (expect $want_n running, $want_h healthy$nohc_txt)"
 [ "$n" -ge "$want_n" ] && [ "$h" -ge "$want_h" ] || bad=1
 open=""
-for t in jellyfin=8096:/health:Jellyfin immich-server=2283:/api/server/ping:Immich nextcloud=8081:/status.php:Nextcloud grafana=3000:/api/health:Grafana prometheus=9090:/-/ready:Prometheus; do
+for t in jellyfin=$PORT_JELLYFIN:/health:Jellyfin immich-server=$PORT_IMMICH:/api/server/ping:Immich nextcloud=$PORT_NEXTCLOUD:/status.php:Nextcloud grafana=$PORT_GRAFANA:/api/health:Grafana prometheus=9090:/-/ready:Prometheus; do
   unit=${t%%=*}; t=${t#*=}
   hs_services_closure "$q" "$SERVICES_ENABLED" | grep -qx "$unit" || continue
   p=${t%%:*}; r=${t#*:}; path=${r%%:*}; name=${r#*:}

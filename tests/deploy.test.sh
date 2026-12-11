@@ -43,7 +43,7 @@ test_optional_units_are_deployed_only_when_listed() {
   assert_out "(optional service switched on: extra)"; assert_called 'rsync-source: .*extra.container'
 }
 test_an_enabled_optional_unit_that_does_not_exist_is_an_error() {
-  require_linux || return 0; setup; echo ghost > "$FAKE/optional/enabled"; dry; assert_rc 1; assert_err "optional/ghost.container does not exist"
+  require_linux || return 0; setup; echo ghost > "$FAKE/optional/enabled"; dry; assert_rc 1; assert_err "has no optional/ghost.container"
   assert_not_called '^rsync'
 }
 test_apply_backs_up_then_copies_then_restarts_only_what_changed() {
@@ -102,4 +102,12 @@ test_a_missing_address_says_where_to_put_it() {
   require_linux || return 0; setup; unset HOMESERVER; dry; assert_rc 1; assert_err "set HOMESERVER=<user>@<server-ip>"; assert_err "host.conf"
 }
 
+test_an_optional_unit_can_be_switched_on_by_the_setting_and_the_older_file_still_works_and_they_merge() {
+  require_linux || return 0; setup; echo 'Image=example/x:1' > "$FAKE/optional/extra.container"; echo 'Image=example/y:1' > "$FAKE/optional/other.container"
+  usercfg services 'SERVICES_OPTIONAL="extra"'; dry; assert_rc 0; assert_out "(optional service switched on: extra)"; assert_not_out "switched on: other"
+  printf 'extra\nother\n' > "$FAKE/optional/enabled"; dry; assert_rc 0; assert_eq 1 "$(printf '%s\n' "$O" | grep -c 'switched on: extra')" "each unit once"; assert_out "(optional service switched on: other)"
+}
+test_a_setting_that_names_an_optional_unit_that_does_not_exist_is_an_error() {
+  require_linux || return 0; setup; usercfg services 'SERVICES_OPTIONAL="ghost"'; dry; assert_rc 1; assert_err 'optional service "ghost" (SERVICES_OPTIONAL or optional/enabled) has no optional/ghost.container'
+}
 run_tests "$@"

@@ -103,6 +103,7 @@ test_a_default_with_the_word_optional_may_still_be_set_to_empty() {
   cfgenv; ex 'LIM=1g # size optional' 'REQ=5 # int'; mach 'LIM='; ldk LIM; assert_rc 0; assert_out 'LIM=[]'
   mach 'LIM=lots'; ldk LIM; assert_rc 1; assert_err 'must be a size'
 }
+test_port()     { tcase port 8096 ok; tcase port 1 ok; tcase port 65535 ok; tcase port 0 bad; tcase port 65536 bad; tcase port 80x bad; tcase port -1 bad; tcase port 8.5 bad; }
 test_cpus()     { tcase cpus 2 ok; tcase cpus 0.5 ok; tcase cpus 1.25 ok; tcase cpus 0 bad; tcase cpus 0.0 bad; tcase cpus -1 bad; tcase cpus 1.2.3 bad; tcase cpus abc bad; }
 test_hostname() { tcase hostname my-box.local ok; tcase hostname server1 ok; tcase hostname -x bad; tcase hostname a_b bad; tcase hostname x- bad; }
 test_target()   { tcase target me@192.168.1.5 ok; tcase target faraz@homeserver.lan ok; tcase target me bad; tcase target @x bad; tcase target 'a@b@c' bad; }
@@ -149,6 +150,11 @@ BACKUP_RESUME_AT=80
 BACKUP_GUARD_INTERVAL=10
 RESTIC_PASSWORD_FILE=@HOME@/homeserver/appdata/backup/restic-password
 HOST_GPU=auto
+PORT_JELLYFIN=8096
+PORT_IMMICH=2283
+PORT_NEXTCLOUD=8081
+PORT_GRAFANA=3000
+SERVICES_OPTIONAL=
 SERVICES_ENABLED=jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
 UPDATE_UNITS=jellyfin
 SVC_LOKI_MEMORY_MAX=1g
@@ -157,7 +163,7 @@ EOT
   # every other per-container limit is empty (the units have no limit), so the default settings make no drop-in
   local others; others=$(bash "$TOOL" show | awk '$1 ~ /^SVC_/ && $1 != "SVC_LOKI_MEMORY_MAX" && $1 != "SVC_ALLOY_MEMORY_MAX" && $2 !~ /^\(/ {print $1}')
   assert_eq "" "$others" "limits that default to something"
-  assert_eq 49 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
+  assert_eq 54 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
 }
 
 # ---- scripts/config.sh ----
@@ -192,4 +198,10 @@ test_the_loader_and_the_scripts_that_run_on_the_mac_use_nothing_newer_than_bash_
   [ ! -x /bin/bash ] || [ "$(/bin/bash -c 'echo ${BASH_VERSINFO[0]}')" -gt 3 ] || { run /bin/bash "$TOOL" check; assert_rc 0 "does not run under the system Bash 3.2"; }
 }
 
+test_two_web_ports_may_not_be_the_same_nor_one_the_stack_already_uses() {
+  run env PORT_IMMICH=8096 bash "$TOOL" check; assert_rc 1; assert_err "PORT_IMMICH=8096 is already used by another web port setting"
+  run env PORT_GRAFANA=9090 bash "$TOOL" check; assert_rc 1; assert_err "PORT_GRAFANA=9090 is a port the stack already uses"
+  run env PORT_NEXTCLOUD=3100 bash "$TOOL" check; assert_rc 1; assert_err "PORT_NEXTCLOUD=3100 is a port the stack already uses"
+  run env PORT_JELLYFIN=8097 PORT_GRAFANA=3001 bash "$TOOL" check; assert_rc 0
+}
 run_tests "$@"

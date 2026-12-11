@@ -138,4 +138,45 @@ test_the_generated_drop_ins_merge_into_one_limit_and_the_right_labels_in_the_rea
   rm "$HOME/.config/homeserver/services.conf"; run bash "$R" apply --units "$Q" --dest "$GD"; assert_eq "$(want_flags "--memory=1g --memory-swap=1g")" "$(gen_flags loki)" "loki back to the unit's own limit"; assert_eq "$(want_flags io.containers.autoupdate=registry)" "$(gen_flags jellyfin)"
 }
 
+# ---- ports (phase 2b) ----
+test_a_port_setting_rewrites_only_the_host_side_and_keeps_the_other_published_ports() {
+  require_linux || return 0; setup; usercfg network 'PORT_JELLYFIN=8920'; pr jellyfin; assert_rc 0
+  assert_eq "$MARK from your settings (scripts/config.sh show). Do not edit it: change the settings, then run scripts/bootstrap.sh.
+[Container]
+PublishPort=
+PublishPort=8920:8096
+PublishPort=7359:7359/udp" "$O" "jellyfin keeps its discovery port"
+  usercfg network 'PORT_NEXTCLOUD=8443'; pr nextcloud; assert_out "PublishPort=8443:80"; assert_not_out "8081"
+  usercfg network 'PORT_IMMICH=3283' 'PORT_GRAFANA=3300'; pr immich-server; assert_out "PublishPort=3283:2283"; pr grafana; assert_out "PublishPort=3300:3000"
+}
+test_the_default_ports_make_no_drop_in_and_the_monitoring_plumbing_has_no_port_setting() {
+  require_linux || return 0; setup; pr jellyfin; assert_eq "" "$O"; pr loki; assert_eq "" "$O"; pr alloy; assert_eq "" "$O"; pr prometheus; assert_eq "" "$O"
+}
+test_a_port_and_a_limit_share_one_drop_in() {
+  require_linux || return 0; setup; usercfg network 'PORT_GRAFANA=3300'; usercfg services 'SVC_GRAFANA_MEMORY_MAX=512m'; pr grafana
+  assert_out "PodmanArgs=--memory=512m --memory-swap=512m"; assert_out "PublishPort=3300:3000"; [ "$(printf '%s\n' "$O" | grep -c '^\[Container\]')" = 1 ] || _fail "two [Container] sections"
+}
+test_a_unit_without_settings_keys_such_as_an_optional_one_is_left_alone() {
+  require_linux || return 0; setup; printf '[Container]\nImage=example/x:1\nPodmanArgs=--memory=64m\nPublishPort=1234:1234\n' > "$Q/extra.container"; pr extra; assert_rc 0; assert_eq "" "$O" "an optional unit got a drop-in"
+}
+test_the_real_generator_ends_with_one_published_port_per_service_and_the_discovery_port_kept() {
+  require_linux || return 0; generator || { skip "needs Podman 5 or newer with its Quadlet generator (the test VM has it)"; return 0; }
+  setup; GD="$SB/gen"; mkdir -p "$GD"; cp "$Q"/*.container "$Q"/*.network "$GD/"; usercfg network 'PORT_JELLYFIN=8920' 'PORT_NEXTCLOUD=8443'
+  run bash "$R" apply --units "$Q" --dest "$GD"; assert_rc 0
+  pubs() { QUADLET_UNIT_DIRS="$GD" /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun 2>&1 | awk -v u="$1" '$0 ~ "^---" u "\\.service---" {on=1; next} /^---.*\.service---/ {on=0} on && /^ExecStart=/' | grep -oE -- '--publish [^ ]+' | sed 's/--publish //' | sort | tr '\n' ' '; }
+  assert_eq "7359:7359/udp 8920:8096 " "$(pubs jellyfin)" "jellyfin"; assert_eq "8443:80 " "$(pubs nextcloud)" "nextcloud"; assert_eq "3000:3000 " "$(pubs grafana)" "grafana is unchanged"
+}
+# ---- optional services ----
+optional_in() { run bash -c '. "$1/lib/config.sh"; hs_config_load services; . "$1/lib/render.sh"; hs_optional_units "$1" | tr "\n" " "' _ "$FAKE"; }
+test_optional_services_come_from_the_setting_and_the_older_file_once_each() {
+  require_linux || return 0; setup; optional_in; assert_eq "" "$O"
+  usercfg services 'SERVICES_OPTIONAL="alpha beta"'; optional_in; assert_eq "alpha beta " "$O"
+  printf '# a comment\nbeta\ngamma extra words\n\n' > "$FAKE/optional/enabled"; optional_in; assert_eq "alpha beta gamma " "$O" "merged, each once, comments ignored"
+  rm "$HOME/.config/homeserver/services.conf"; optional_in; assert_eq "beta gamma " "$O" "the older file alone still works"
+}
+test_an_optional_name_without_a_unit_file_is_refused() {
+  require_linux || return 0; setup; usercfg services 'SERVICES_OPTIONAL="ghost"'
+  run bash -c '. "$1/lib/config.sh"; hs_config_load services; . "$1/lib/render.sh"; hs_optional_validate "$1"' _ "$FAKE"; assert_rc 1; assert_err 'optional service "ghost" (SERVICES_OPTIONAL or optional/enabled) has no optional/ghost.container'
+  printf 'Image=x\n' > "$FAKE/optional/ghost.container"; run bash -c '. "$1/lib/config.sh"; hs_config_load services; . "$1/lib/render.sh"; hs_optional_validate "$1"' _ "$FAKE"; assert_rc 0
+}
 run_tests "$@"

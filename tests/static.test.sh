@@ -271,4 +271,15 @@ test_every_script_that_loads_settings_uses_the_one_loader_and_fails_if_it_is_mis
   assert_eq "" "$bad" "scripts that load settings without stopping when that fails"
 }
 
+test_every_port_setting_has_a_unit_and_check_sh_has_no_hardcoded_web_port() {
+  local k u bad="" pairs="PORT_JELLYFIN:jellyfin PORT_IMMICH:immich-server PORT_NEXTCLOUD:nextcloud PORT_GRAFANA:grafana"
+  for k in $pairs; do u=${k#*:}; k=${k%%:*}; grep -q "^$k=" config/network.example.conf || bad="$bad $k(no setting)"; [ -f "quadlet/$u.container" ] || bad="$bad $u(no unit)"
+    grep -q "$k" lib/render.sh || bad="$bad $k(not in render.sh)"; grep -q "\$$k" scripts/check.sh || bad="$bad $k(check.sh)"; done
+  assert_eq "" "$bad" "port settings that are not wired through"
+  # the default of each port must be what the tracked unit publishes, or the default settings would make a drop-in
+  assert_eq "8096" "$(sed -n 's/^PORT_JELLYFIN=\([0-9]*\).*/\1/p' config/network.example.conf)"; grep -q '^PublishPort=8096:8096' quadlet/jellyfin.container || _fail "jellyfin does not publish 8096"
+  grep -q '^PublishPort=2283:2283' quadlet/immich-server.container || _fail "immich"; grep -q '^PublishPort=8081:80' quadlet/nextcloud.container || _fail "nextcloud"; grep -q '^PublishPort=3000:3000' quadlet/grafana.container || _fail "grafana"
+  if grep -nE '(8096|2283|8081|3000)' scripts/check.sh | grep -v '^[0-9]*:#' | grep -q .; then _fail "check.sh has a hardcoded web port"; fi
+  if grep -nE '127\.0\.0\.1:3000' scripts/drift.sh | grep -q .; then _fail "drift.sh has a hardcoded Grafana port"; fi
+}
 run_tests "$@"
