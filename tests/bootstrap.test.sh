@@ -113,6 +113,20 @@ test_final_check_catches_a_unit_whose_folder_is_missing() {
   echo 'EnvironmentFile=%h/homeserver/appdata/ghost/ghost.env' >> "$FAKE/quadlet/jellyfin.container"
   boot; assert_rc 1; assert_out "MISSING password file: ~/homeserver/appdata/ghost/ghost.env"
 }
+# ---- running again must not make the units look changed (drift.sh compares unit file times with container start times) ----
+test_running_again_leaves_unchanged_unit_files_untouched() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local f="$(U)/grafana.container" g="$(U)/jellyfin.container"
+  touch -d '2020-01-01 00:00:00' "$f" "$g"; local before; before=$(stat -c %Y "$f")
+  boot; assert_rc 0; assert_eq "$before" "$(stat -c %Y "$f")" "an identical unit file was rewritten (its time changed)"
+  assert_eq "$before" "$(stat -c %Y "$g")" "another identical unit file was rewritten"
+}
+test_a_unit_that_was_edited_by_hand_is_put_back_and_a_new_one_is_added() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local f="$(U)/grafana.container"; echo "# edited by hand" >> "$f"; rm -f "$(U)/loki.container"
+  boot; assert_rc 0; assert_eq "$(sum_of "$REPO/quadlet/grafana.container")" "$(sum_of "$f")" "the edited unit was not restored"; assert_file "$(U)/loki.container"
+}
+
 # ---- the weekly auto-update timer ----
 test_installs_the_weekly_auto_update_schedule() {
   require_linux || return 0; setup; boot; assert_rc 0
