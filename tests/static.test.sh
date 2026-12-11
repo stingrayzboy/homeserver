@@ -224,4 +224,37 @@ test_markdown_links_between_files_resolve() {
   assert_eq "" "$bad" "links to files that do not exist"
 }
 
+# ---- settings (docs/PLATFORM_PLAN.md) ----
+config_keys() { git ls-files 'config/*.example.conf' | while read -r f; do grep -E '^[A-Z][A-Z0-9_]*=' "$f" | cut -d= -f1; done; }
+code_files() { git ls-files | grep -vE '^(tests/|config/|docs/|README|AGENTS|CLAUDE)' | while read -r f; do [ -f "$f" ] && head -c 60 "$f" | grep -q '^#!' && echo "$f"; done; }
+test_every_setting_in_the_example_files_is_read_by_some_script() {
+  local k unused=""
+  for k in $(config_keys); do code_files | xargs grep -lw -- "$k" >/dev/null 2>&1 || unused="$unused $k"; done
+  assert_eq "" "$unused" "settings that no script reads (remove them, or wire them up)"
+}
+test_no_script_keeps_a_private_default_for_a_setting() {
+  local k hits=""
+  for k in $(config_keys); do hits="$hits$(code_files | grep -v '^lib/' | xargs grep -nE "\\$\\{$k:-" 2>/dev/null)"; done
+  assert_eq "" "$hits" "a \${SETTING:-default} line: the default belongs in config/*.example.conf"
+}
+test_the_example_files_hold_no_secret_looking_names() {
+  local k bad=""
+  for k in $(config_keys); do case "$k" in *PASSWORD*|*SECRET*|*TOKEN*|*KEY*|*CREDENTIAL*) case "$k" in *_FILE|*_PATH|*_DIR) ;; *) bad="$bad $k" ;; esac ;; esac; done
+  assert_eq "" "$bad" "secret-looking names in committed configuration"
+}
+test_only_the_example_files_are_committed_and_local_ones_are_ignored() {
+  assert_eq "" "$(git ls-files config | grep -v '^config/[a-z]*\.example\.conf$')" "tracked files in config/ other than the examples"
+  grep -qxF 'config/local/' .gitignore || _fail "config/local/ is not in .gitignore"
+  [ -n "$(git ls-files 'config/*.example.conf')" ] || _fail "no example files are tracked"
+}
+test_every_script_that_loads_settings_uses_the_one_loader_and_fails_if_it_is_missing() {
+  local f bad=""
+  for f in $(git ls-files 'scripts/*.sh' 'backup/*.sh'); do
+    [ "$f" = scripts/config.sh ] && continue   # the tool itself loads in its own way and is tested in config.test.sh
+    grep -q 'hs_config_load' "$f" || continue
+    grep -qE '^\. (lib/config\.sh|"\$\(dirname "\$0"\)/\.\./lib/config\.sh") && hs_config_load [a-z ]+ \|\| exit 1' "$f" || bad="$bad $f"
+  done
+  assert_eq "" "$bad" "scripts that load settings without stopping when that fails"
+}
+
 run_tests "$@"

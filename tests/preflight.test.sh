@@ -169,4 +169,26 @@ test_help_prints_usage_only_and_unknown_options_are_refused() {
   pf --bogus; assert_rc 2; assert_err "unknown option"
 }
 
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- settings ----
+test_the_free_space_bar_comes_from_the_settings() {
+  require_linux || return 0; world; echo "/dev/mapper/vg-root $((100*1048576)) $((90*1048576)) $((10*1048576)) 90% /" > "$SB/w/df__"
+  pf; assert_rc 1; usercfg storage 'PREFLIGHT_MIN_FREE_GB=5'; pf; assert_rc 0; assert_out "10.0 GB free (at least 5 GB needed)"
+}
+test_an_environment_variable_beats_the_settings_file_for_the_bar() {
+  require_linux || return 0; world; echo "/dev/mapper/vg-root $((100*1048576)) $((90*1048576)) $((10*1048576)) 90% /" > "$SB/w/df__"; usercfg storage 'PREFLIGHT_MIN_FREE_GB=5'
+  PREFLIGHT_MIN_FREE_GB=50 pf; assert_rc 1; assert_out "at least 50 GB"
+}
+test_a_host_name_in_the_settings_is_checked_and_never_changed() {
+  require_linux || return 0; world; stub hostname 'echo homeserver'; stub hostnamectl 'exit 0'
+  pf; assert_rc 0; assert_not_out "Host name"
+  usercfg host 'HOST_HOSTNAME=homeserver'; pf; assert_rc 0; assert_out "this machine is called homeserver, as HOST_HOSTNAME says"
+  usercfg host 'HOST_HOSTNAME=other'; pf; assert_rc 1; assert_out 'this machine is called "homeserver" but HOST_HOSTNAME says "other"'; assert_out "hostnamectl set-hostname other"; assert_not_called '^hostnamectl'
+}
+test_a_mistake_in_the_settings_stops_the_check_with_the_line() {
+  require_linux || return 0; world; usercfg storage 'PREFLIGHT_FSTAB=relative'; pf; assert_rc 1; assert_err "storage.conf:1: PREFLIGHT_FSTAB=relative must be an absolute path"; assert_not_out "Storage preflight"
+}
+
 run_tests "$@"

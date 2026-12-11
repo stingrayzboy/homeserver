@@ -10,11 +10,12 @@
 #                                                    --yes skips the question: only restore-server.sh uses it, on a server that has no data yet)
 set -euo pipefail
 usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; }
-MOUNT="${BACKUP_MOUNT:-/mnt/backup}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load storage backup || exit 1   # the settings: see scripts/config.sh show
+MOUNT="$BACKUP_MOUNT"
 export RESTIC_REPOSITORY="$MOUNT/restic"
-export RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-$HOME/homeserver/appdata/backup/restic-password}"
-DUMPS="${BACKUP_DUMPS:-$HOME/backup-dumps}"
-HS="${BACKUP_DATA_ROOT:-$HOME/homeserver}"
+export RESTIC_PASSWORD_FILE
+DUMPS="$BACKUP_DUMPS"
+HS="$BACKUP_DATA_ROOT"
 mountpoint -q "$MOUNT" && [ -f "$MOUNT/.homeserver-backup" ] || { echo "The backup drive is not mounted at $MOUNT." >&2; exit 1; }
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in

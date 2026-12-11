@@ -176,4 +176,17 @@ test_a_timer_that_cannot_be_enabled_is_reported_not_fatal() {
   require_linux || return 0; live; stub systemctl 'case "$*" in *enable*) exit 1 ;; esac; exit 0'; run bash "$B"; assert_rc 0; assert_out "could not switch on the weekly update timer"
 }
 
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- settings ----
+test_the_address_can_come_from_the_settings_and_the_flag_still_wins() {
+  require_linux || return 0; setup; usercfg host 'HOST_ADDRESS=192.168.1.77'; boot; assert_rc 0; assert_out "Using 192.168.1.77 as this server"; assert_file_has "$(U)/jellyfin.container.d/10-local.conf" "192.168.1.77"
+  boot --address 192.168.1.88; assert_out "Using 192.168.1.88"
+}
+test_a_mistake_in_the_settings_stops_before_anything_is_changed() {
+  require_linux || return 0; setup; usercfg host 'HOST_ADDRESS=not-an-address'; boot; assert_rc 1; assert_err "config: $HOME/.config/homeserver/host.conf:1: HOST_ADDRESS=not-an-address must be an IPv4 address"
+  assert_no_file "$HOME/homeserver"; assert_no_file "$(U)"; assert_not_called '^podman'
+}
+
 run_tests "$@"

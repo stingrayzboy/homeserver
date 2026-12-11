@@ -9,7 +9,9 @@
 # Machine-specific settings go in ~/.config/containers/systemd/<unit>.container.d/*.conf on the
 # server (see host/quadlet-overrides.example). Those folders are never touched or deleted here.
 set -euo pipefail
-HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load host || exit 1   # the settings: scripts/config.sh show
+HOST="$HOMESERVER"
+[ -n "$HOST" ] || { echo "$0: set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50 (or HOMESERVER=... in ~/.config/homeserver/host.conf)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 DEST_Q='.config/containers/systemd'
 DEST_T='.config/systemd/user/podman-auto-update.timer.d'

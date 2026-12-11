@@ -2,20 +2,21 @@
 # Weekly proof that the backup can actually be restored. Run by homeserver-backup-verify.timer; safe to run by hand.
 #   1. restic check, reading a random 10% of the stored data, or ALL of it on the first Sunday of the month (VERIFY_SUBSET to change)
 #   2. the latest database dumps restore and are complete
-#   3. a random sample of files (VERIFY_SAMPLE, default 20) is restored and compared byte for byte with the live copy
+#   3. a random sample of files (VERIFY_SAMPLE, default 20; scripts/config.sh show) is restored and compared byte for byte with the live copy
 #      (files that changed since the snapshot are skipped, not counted as wrong)
 # Writes backup_verify.prom. Nothing live is touched: restores go to a scratch folder that is deleted afterwards.
 set -uo pipefail
-MOUNT="${BACKUP_MOUNT:-/mnt/backup}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load storage backup || exit 1   # the settings: see scripts/config.sh show
+MOUNT="$BACKUP_MOUNT"
 export RESTIC_REPOSITORY="$MOUNT/restic"
-export RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-$HOME/homeserver/appdata/backup/restic-password}"
-PROM_DIR="${BACKUP_PROM_DIR:-$HOME/homelab/monitoring/textfile}"
-STATE="${BACKUP_STATE:-$HOME/homelab/backup}"
-DUMPS="${BACKUP_DUMPS:-$HOME/backup-dumps}"
-HS="${BACKUP_DATA_ROOT:-$HOME/homeserver}"
-SAMPLE="${VERIFY_SAMPLE:-20}"
+export RESTIC_PASSWORD_FILE
+PROM_DIR="$BACKUP_PROM_DIR"
+STATE="$BACKUP_STATE"
+DUMPS="$BACKUP_DUMPS"
+HS="$BACKUP_DATA_ROOT"
+SAMPLE="$VERIFY_SAMPLE"
 # a random tenth of the stored data each week; everything on the first Sunday of the month (the timer is on Sundays)
-if [ "$(date +%-d)" -le 7 ]; then SUBSET="${VERIFY_SUBSET:-100%}"; else SUBSET="${VERIFY_SUBSET:-10%}"; fi
+SUBSET="$VERIFY_SUBSET"; if [ -z "$SUBSET" ]; then if [ "$(date +%-d)" -le 7 ]; then SUBSET="100%"; else SUBSET="10%"; fi; fi
 mkdir -p "$STATE"; log() { echo "$(date -Is) $*"; }
 checked=0; mism=0; dumps_ok=0; status=1
 
