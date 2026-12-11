@@ -63,7 +63,9 @@ echo "  done"
 
 say "4/6 Service files"
 U="$HOME/.config/containers/systemd"; mkdir -p "$U"
-cp quadlet/* "$U/"                        # never touches the *.d drop-in folders
+# copy only the files whose content differs, so running this again does not touch unchanged units: a newer file time makes drift.sh say
+# "started before its unit file changed: restart it" for every container. Never touches the *.d drop-in folders.
+for f in quadlet/*; do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
 D="$U/jellyfin.container.d"
 if [ ! -e "$D/10-local.conf" ]; then
   mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP/$address/g" "$D/10-local.conf"
