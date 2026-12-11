@@ -23,7 +23,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 10
 
 1. **User and base packages.** Create user `<user>`, then
    `sudo apt install podman git curl pciutils samba smbclient smartmontools rsync ffmpeg vainfo`. Check the disk: `sudo vgs` should show `VFree` near 0; if the
-   installer left half the disk unallocated, run `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. For a GPU, add the driver for your hardware
+   installer left half the disk unallocated, run `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. After the clone, `scripts/preflight.sh` checks all of this (and that every `/etc/fstab` drive is mounted and 20 GB is free); `bootstrap.sh` will not run until it passes. For a GPU, add the driver for your hardware
    (Intel: `intel-media-va-driver`; AMD: `mesa-va-drivers`; NVIDIA: see `docs/HARDWARE_ACCELERATION.md`).
 2. **Linger**, so user services run at boot: `sudo loginctl enable-linger <user>`.
 3. **Tailscale.** Install it and run `sudo tailscale up`.
@@ -61,6 +61,7 @@ the databases are backed up by `scripts/setup-backup.sh` to a USB drive (step 10
 ## Rebuild test (do this once, then yearly)
 
 Rebuild onto a spare disk or VM using only this repo and a backup, and note the time:
+- [ ] `scripts/preflight.sh` says "Storage is fully available" before `bootstrap.sh` is run
 - [ ] All containers healthy
 - [ ] A known photo opens in Immich, a known file opens in Nextcloud
 - [ ] An SMB share mounts from the Mac

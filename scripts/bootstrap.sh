@@ -4,12 +4,14 @@
 #   scripts/bootstrap.sh --no-start      everything except pulling images and starting
 #   scripts/bootstrap.sh --no-secrets    leave the password files to you (see setup-secrets.sh)
 #   scripts/bootstrap.sh --address IP    the address you use to reach this server (default: its first address)
+#   scripts/bootstrap.sh --skip-storage-check   go on even though scripts/preflight.sh found a storage problem (not recommended)
+# The first thing it does is run scripts/preflight.sh: all of the disk must be usable, every drive in /etc/fstab mounted, enough free space.
 # Safe to run again: it never overwrites passwords or your own Jellyfin settings. Takes about 5 to 15 minutes, mostly image downloads.
 set -euo pipefail
-start=1; secrets=1; address=""
+start=1; secrets=1; address=""; storage_check=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --no-start) start=0 ;; --no-secrets) secrets=0 ;; --address) address="$2"; shift ;;
+    --no-start) start=0 ;; --no-secrets) secrets=0 ;; --address) address="$2"; shift ;; --skip-storage-check) storage_check=0 ;;
     -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac; shift
@@ -20,6 +22,13 @@ say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
 # A test run with another HOME must not touch the real systemd or start anything.
 real=$(getent passwd "$(id -un)" | cut -d: -f6); live=1; [ "$HOME" = "$real" ] || { live=0; start=0; echo "(test mode: HOME is not your real home; systemd is left alone)"; }
+# Everything the services need must be there BEFORE anything is installed: half a disk or a missing drive shows up later as a full disk.
+if [ "$live" = 0 ]; then echo "(test mode: the storage check is skipped)"
+elif [ "$storage_check" = 0 ]; then echo "WARNING: storage check skipped (--skip-storage-check). If a disk is only partly used or a drive is missing, services can run out of space later."
+else
+  say "0/6 Storage"
+  scripts/preflight.sh || { echo "Storage is not fully available, so nothing was changed. Fix what is listed above and run this again (or, if you are sure, add --skip-storage-check)." >&2; exit 1; }
+fi
 [ "$live" = 0 ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || echo "NOTE: services will not start at boot until you run: sudo loginctl enable-linger $(id -un)"
 if [ -z "$address" ]; then
   # the first private LAN address: not Podman's or Docker's bridge (10.88-89, 172.17) and not Tailscale's (100.64-127)

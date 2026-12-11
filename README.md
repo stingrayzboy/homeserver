@@ -41,7 +41,7 @@ Write the Ubuntu Server ISO to the stick (balenaEtcher), boot from it (HP: **F9*
 **On the storage screen, edit `ubuntu-lv` and set its size to the maximum**: the default leaves half the disk unused (fixable later with
 `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`). Reboot, remove the stick, then `ssh <user>@<server-ip>`. Give the server a **DHCP reservation** on your router so its address never changes.
 
-> ✅ `df -h /` shows close to your whole disk.
+> ✅ `df -h /` shows close to your whole disk. You do not have to remember this: **`scripts/bootstrap.sh` starts with a storage check (`scripts/preflight.sh`) and refuses to go on** if part of the disk is unused, a drive in `/etc/fstab` is not mounted, the disk is read-only or space is short (below).
 
 ### 2. Install packages and get this repo (on the server)
 
@@ -53,6 +53,14 @@ sudo loginctl enable-linger $USER             # lets your services start at boot
 git clone https://github.com/stingrayzboy/homeserver.git ~/homeserver-config && cd ~/homeserver-config
 ```
 
+**Before anything else, check that all of your storage is available** (read-only, takes a second; the next step runs it too and stops if it fails):
+
+```bash
+scripts/preflight.sh        # expect "Storage is fully available"; if not, every line starting ✘ says what to run
+```
+
+It catches the installer's half-empty disk (the `lvextend` line above), a disk with unpartitioned space, a filesystem smaller than its volume, a read-only disk, a drive in `/etc/fstab` that is not mounted, and less than 20 GB free.
+
 Three folders, once: `~/homeserver-config` is this repo, `~/homeserver` holds your data, `~/homelab` holds monitoring data.
 
 ### 3. Run the setup script
@@ -61,7 +69,7 @@ Three folders, once: `~/homeserver-config` is this repo, `~/homeserver` holds yo
 scripts/bootstrap.sh
 ```
 
-It creates the folders and owners, copies the configs, dashboards and service files, **asks for your passwords** (type your own, or press **Enter** to generate a strong one that is shown **once**: save it in a password manager),
+It first runs the storage check and stops, having changed nothing, if it fails. Then it creates the folders and owners, copies the configs, dashboards and service files, **asks for your passwords** (type your own, or press **Enter** to generate a strong one that is shown **once**: save it in a password manager),
 downloads the images (it lists each one) and starts everything. About 5 to 15 minutes. It prints the address it chose for your server; if that is wrong, press Ctrl-C and run `scripts/bootstrap.sh --address <the-right-one>`. Safe to run again: it never overwrites passwords. **If you ran the GPU line in step 2, reboot once when it finishes** (`sudo reboot`) so Jellyfin can use the GPU. Then:
 
 ```bash
