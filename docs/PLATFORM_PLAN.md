@@ -192,6 +192,41 @@ What was built, and where it differs from the plan above (the differences are on
 - **A mistake in a settings file stops the script before it changes anything**, with the file, the line and what is wrong (section 7, question 3).
 - `scripts/config.sh check|show|get` is the one tool for looking at the settings.
 
+### Phase 2, refined after measuring (this replaces the Phase 2 text below it where they differ)
+
+**How a drop-in really merges (tested on Podman 5.7 with the Quadlet generator's `--dryrun`, which is the version Ubuntu 26.04 installs).** A drop-in
+*adds* to list keys: a second `PodmanArgs=--memory=2g` after the unit's own `--memory=1g` gives two conflicting flags, and a second `PublishPort=`
+publishes both. An **empty assignment first resets the list**: `PodmanArgs=` then `PodmanArgs=--memory=2g --memory-swap=2g` gives exactly one limit.
+So every generated drop-in uses *reset, then set*, and only for a key whose wanted value differs from the tracked unit's own.
+
+**Ports are not a one-line change, so phase 2 is split.** A port number also lives in: `scripts/check.sh` (the web checks), `monitoring/prometheus.yml`
+(Alloy's 12345 and Loki's 3100), `monitoring/grafana/provisioning/datasources/datasources.yml`, `scripts/drift.sh` (the Grafana checks), the
+Jellyfin announce URL written by `bootstrap.sh` into `10-local.conf`, and the Kodi box's `wait-for-jellyfin`. A `PORT_*` setting that changed only the
+unit would quietly break monitoring and the health check.
+
+- **Phase 2a** (settings that touch only the unit, the start list and `check.sh`):
+  - `SVC_<UNIT>_MEMORY_MAX` and `SVC_<UNIT>_CPUS` for each of the 13 containers (defaults: Loki `1g`, Alloy `384m`, as the units already say; the rest empty);
+  - `UPDATE_UNITS` (default `jellyfin`, the unit with `AutoUpdate=registry`);
+  - `SERVICES_ENABLED` (default: exactly the list `bootstrap.sh` starts today), which also drives what `check.sh` expects;
+  - `HOST_GPU` (`auto`, `none`, `intel`, `amd`).
+- **Phase 2b** (one coordinated change): `PORT_*` with every place above following it, and `SERVICES_OPTIONAL` replacing the local `optional/enabled` file.
+
+**Mechanism.**
+
+- `scripts/render-units.sh print UNIT | apply | check` renders `~/.config/containers/systemd/<unit>.container.d/50-config.conf` from the settings, using
+  `lib/render.sh`. The file starts with a "generated, do not edit" marker; **it exists only when a setting differs from the tracked unit**, so default
+  settings produce no drop-ins at all and the units on a server stay byte-identical to git.
+- `bootstrap.sh` runs `apply`. It writes or removes **only files carrying that marker**; every other drop-in (`10-local.conf`, `20-gpu.conf`, yours) is
+  never touched.
+- **Where the settings live:** on the server (`~/.config/homeserver/`), because that is where `bootstrap.sh` runs. `drift.sh` (run from the Mac) copies the
+  renderer to a temporary folder on the server, asks it to `check` the server's drop-ins against the server's own settings, and deletes the folder, the
+  same way `deploy.sh` already runs `setup-secrets.sh` there.
+- `SERVICES_ENABLED` decides what `bootstrap.sh` **starts**. It never stops a running service that is not listed; it says so and prints the command
+  (a server's services are only stopped when its owner says so). `check.sh` works out the containers and healthchecks it should see from the enabled
+  services and their `Requires=` chain, so a smaller set is judged against itself, not against 13.
+- `HOST_GPU=none` skips the GPU drop-in and its group note; `intel` and `amd` add it when `/dev/dri/renderD128` exists and say so when it does not;
+  `auto` is today's detection.
+
 ### Phase 2: configuration reaches the units
 
 - `bootstrap.sh` renders **drop-ins** from the config into `~/.config/containers/systemd/<unit>.container.d/50-config.conf`: published ports,
