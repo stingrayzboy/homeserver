@@ -7,8 +7,9 @@
 #   - a line is blank, a # comment, or KEY=value (KEY: capitals, digits, _). A value is bare (letters, digits and . _ / : @ % + , = ~ -) or in
 #     double quotes with no ", $, backtick or backslash inside. A leading $HOME/ or ~/ becomes the home folder; nothing else is expanded.
 #   - config/<group>.example.conf holds the defaults AND is the schema: a key that is not there is refused (it catches typos), and the comment at
-#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent, "enum a|b|c", or list.
-#     A key whose default is empty is optional (it may be set to empty).
+#     the end of each line names the key's type: str int bool path size duration calendar addr target hostname percent cpus, "enum a|b|c", or list.
+#     A key whose default is empty is optional (it may be set to empty); so is one whose comment ends in the word optional (for example
+#     "# size optional": the default is a limit, and an empty value means no limit).
 #   - keys that look like secrets (PASSWORD SECRET TOKEN KEY CREDENTIAL) are refused unless they end in _FILE, _PATH or _DIR.
 # Later wins, in this order:  the example file (defaults)  <  ~/.config/homeserver/<group>.conf  <  config/local/<group>.conf  <  the environment.
 # After a load each setting is an ordinary shell variable (not exported), plus HS_CFG_SRC_<KEY> (default|machine|checkout|environment) and
@@ -19,7 +20,7 @@ HS_CFG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_CFG_DEFAULTS_DIR:=$HS_CFG_LIB_DIR/../config}"      # where the *.example.conf files are (tests point it elsewhere)
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"        # this machine's settings, outside the checkout
 : "${HS_CFG_LOCAL_DIR:=$HS_CFG_DEFAULTS_DIR/local}"        # this checkout's settings (gitignored)
-: "${HS_CFG_GROUPS:=host storage backup}"
+: "${HS_CFG_GROUPS:=host storage backup services}"
 
 HS_CFG_ERRORS=""; HS_CFG_WARNINGS=""; HS_CFG_ASSIGNED=" "; HS_CFG_KEYS=""
 _HS_CFG_TAB=$'\037'; _HS_CFG_NL="
@@ -42,6 +43,7 @@ _hs_cfg_type_ok() {
     size) [[ $v =~ ^[0-9]+[kmgKMG]$ ]] && return 0; _HS_CFG_WHY="must be a size such as 384m or 1g" ;;
     duration) [[ $v =~ ^[0-9]+(s|sec|m|min|h|d|w)$ ]] && return 0; _HS_CFG_WHY="must be a duration such as 30d, 720h or 10min" ;;
     percent) [[ $v =~ ^[0-9]{1,3}%$ ]] && [ "$((10#${v%\%}))" -le 100 ] && return 0; _HS_CFG_WHY="must be a percentage from 0% to 100%, such as 10%" ;;
+    cpus) [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]] && [ "$(awk -v x="$v" 'BEGIN { print (x > 0) }')" = 1 ] && return 0; _HS_CFG_WHY="must be a number of CPUs above 0, such as 2 or 0.5" ;;
     hostname) [[ $v =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && return 0; _HS_CFG_WHY="must be a host name (letters, digits, dots, hyphens)" ;;
     target) [[ $v =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] && return 0; _HS_CFG_WHY="must look like user@address" ;;
     addr)
@@ -87,7 +89,8 @@ _hs_cfg_parse() {
     if [ "$layer" = default ]; then
       t="${comment%% *}"; x=""; case "$comment" in *" "*) x="${comment#* }" ;; esac
       [ -n "$t" ] || { _hs_cfg_err "$where: $key needs a type in the comment after it (for example: # int)"; continue; }
-      opt=0; [ -n "$val" ] && opt=0 || opt=1
+      opt=0; [ -n "$val" ] || opt=1
+      case " $x " in *" optional "*) opt=1; x="$(printf '%s' " $x " | sed 's/ optional / /; s/^ *//; s/ *$//')" ;; esac
       HS_CFG_TYPES="$HS_CFG_TYPES$key$_HS_CFG_TAB$group$_HS_CFG_TAB$t$_HS_CFG_TAB$x$_HS_CFG_TAB$opt${_HS_CFG_NL}"
       case "$HS_CFG_KEYS" in *" $key "*) _hs_cfg_err "$where: $key is already defined in another example file" ;; *) HS_CFG_KEYS="$HS_CFG_KEYS $key " ;; esac
     else

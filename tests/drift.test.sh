@@ -6,13 +6,14 @@ manifest() { (cd "$REPO" && sed -n "/^manifest='/,/'\$/p" scripts/drift.sh | sed
 setup() {
   mkrepo; mkdir -p "$SB/remote_quadlet"; cp -R "$REPO/quadlet/." "$SB/remote_quadlet/"
   : > "$SB/remote.sums"; : > "$SB/remote.out"
-  stub ssh 'case "$*" in
+  stub ssh 'cat > /dev/null 2>&1 || true   # drain the tar stream drift sends
+  case "$*" in
     *sha256sum*) cat "$SB/remote.sums" ;;
     *"mktemp -d"*) echo /tmp/rdir ;;
     *remote.sh*) cat "$SB/remote.out" ;;
     *"cat ~/"*) echo "different text on the server" ;;
   esac'
-  stub scp 'exit 0'
+  stub scp 'for a; do last="$a"; done; case "$*" in *remote.sh*) cp "${@: -2:1}" "$SB/remote.sh.sent" ;; esac; exit 0'
   stub rsync 'for a; do last="$a"; done; mkdir -p "$last"; cp -R "$SB/remote_quadlet/." "$last/"'
   export HOMESERVER=tester@192.0.2.10
 }
@@ -96,6 +97,22 @@ usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s
 
 test_the_server_address_can_come_from_the_settings() {
   require_linux || return 0; setup; unset HOMESERVER; usercfg host 'HOMESERVER=me@192.0.2.99'; drift; assert_not_out "set HOMESERVER"; assert_called 'me@192.0.2.99'
+}
+
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- the drop-ins that carry the settings (phase 2a) ----
+test_drift_sends_the_renderer_to_the_server_and_asks_it_to_check_its_own_drop_ins() {
+  require_linux || return 0; setup; clean_sums; drift; assert_rc 0
+  assert_called 'tar -xf - -C /tmp/rdir'; assert_file "$SB/remote.sh.sent"; assert_file_has "$SB/remote.sh.sent" 'render-units.sh" check --units "$rd/quadlet" --dest ~/.config/containers/systemd'
+  assert_file_has "$SB/remote.sh.sent" "Drop-ins that carry your settings"
+}
+test_a_drop_in_that_does_not_match_the_servers_settings_is_drift() {
+  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Drop-ins that carry your settings (x)' 'BAD|grafana: its drop-in differs from the settings (/h/.config/containers/systemd/grafana.container.d/50-config.conf)' 'BAD|run scripts/bootstrap.sh to bring the drop-ins in line with the settings' > "$SB/remote.out"
+  drift; assert_rc 1; assert_out "grafana: its drop-in differs from the settings"; assert_out "✘"; assert_out "Drift found"
+}
+test_matching_drop_ins_are_a_pass() {
+  require_linux || return 0; setup; clean_sums; printf '%s\n' 'HEAD|Drop-ins that carry your settings (x)' 'OK|the drop-ins match the settings (13 units checked)' > "$SB/remote.out"; drift; assert_rc 0; assert_out "the drop-ins match the settings (13 units checked)"; assert_not_out "✘"
 }
 
 run_tests "$@"

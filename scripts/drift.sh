@@ -3,10 +3,11 @@
 #   export HOMESERVER=<user>@<server-ip>
 #   scripts/drift.sh
 #
-# Checks (seven groups):
+# Checks (eight groups; the drop-in group is the one that follows the settings):
 #   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
 #   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
+#      Drop-ins from settings  the server's own generated drop-ins (limits, auto-update) against the server's own settings
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in), the disk named by
 #                              /dev/disk/by-id (not sda), and smartd running
@@ -94,6 +95,11 @@ for u in ~/.config/containers/systemd/*.container; do
   if [ "$(date -d "$st" +%s)" -lt "$(stat -c %Y "$u")" ]; then echo "BAD|$n started before its unit file changed: restart it"; continue; fi
   echo "OK|$n runs its pinned image, started after its unit last changed"
 done
+echo "HEAD|Drop-ins that carry your settings (memory and CPU limits, which units update themselves)"
+if [ -f "$rd/scripts/render-units.sh" ]; then
+  if out=$(bash "$rd/scripts/render-units.sh" check --units "$rd/quadlet" --dest ~/.config/containers/systemd 2>&1); then echo "OK|$out"
+  else printf '%s\n' "$out" | while IFS= read -r l; do echo "BAD|$l"; done; fi
+else echo "SKIP|the renderer did not arrive on the server"; fi
 echo "HEAD|4. Secret files"
 for f in $(grep -h '^EnvironmentFile=' ~/.config/containers/systemd/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u); do
   if [ ! -s "$f" ]; then echo "BAD|~/$f is missing or empty"; continue; fi
@@ -174,6 +180,8 @@ if [ ! -x ~/homelab/backup/backup.sh ]; then echo "SKIP|no backup is set up here
   fi
 fi
 REMOTE
+# the renderer goes along (one tar stream), so the server can check its own drop-ins against its own settings
+tar -cf - lib config/*.example.conf quadlet scripts/render-units.sh | ssh "$HOST" "tar -xf - -C $rdir"
 scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"
 ssh "$HOST" "bash $rdir/remote.sh $rdir; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }
 while IFS='|' read -r kind text; do

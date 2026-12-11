@@ -19,7 +19,9 @@ done
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 cd "$(dirname "$0")/.."
 # the settings (scripts/config.sh show); a mistake in a settings file stops here, before anything is changed
-. lib/config.sh && hs_config_load host storage backup || exit 1
+. lib/config.sh && hs_config_load host storage backup services || exit 1
+. lib/render.sh
+hs_services_validate quadlet || exit 1      # a service name that does not exist, or none at all: stop before anything is changed
 say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
 # A test run with another HOME must not touch the real systemd or start anything.
@@ -69,17 +71,27 @@ U="$HOME/.config/containers/systemd"; mkdir -p "$U"
 # copy only the files whose content differs, so running this again does not touch unchanged units: a newer file time makes drift.sh say
 # "started before its unit file changed: restart it" for every container. Never touches the *.d drop-in folders.
 for f in quadlet/*; do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
+# the drop-ins that carry your settings (limits, which units update themselves): none with the default settings; see scripts/config.sh show
+scripts/render-units.sh apply --units quadlet --dest "$U" || exit 1
 D="$U/jellyfin.container.d"
 if [ ! -e "$D/10-local.conf" ]; then
   mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP/$address/g" "$D/10-local.conf"
   echo "  Jellyfin will announce itself as http://$address:8096"
 fi
-if [ ! -e "$D/20-gpu.conf" ] && [ -e /dev/dri/renderD128 ]; then
-  if command -v lspci >/dev/null && lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then echo "  NVIDIA GPU found: needs extra steps, see docs/HARDWARE_ACCELERATION.md (not set up)"
-  else cp host/quadlet-overrides.example/jellyfin.container.d/20-gpu-intel-or-amd.conf.example "$D/20-gpu.conf"; echo "  GPU found (/dev/dri/renderD128): hardware transcoding is allowed for Jellyfin"; fi
-fi
-if [ -e /dev/dri/renderD128 ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
-  echo "  NOTE: you are not in the 'render' group, so Jellyfin cannot use the GPU yet. Run:  sudo usermod -aG render,video $(id -un)   then reboot (once, at the end)."
+# HOST_GPU: auto = use the GPU if there is one (never NVIDIA: it needs extra steps), none = add nothing, intel or amd = add it when the device exists
+gpu="$HOST_GPU"
+if [ "$gpu" = none ]; then
+  echo "  HOST_GPU=none: no GPU settings are added for Jellyfin"
+else
+  if [ ! -e "$D/20-gpu.conf" ] && [ -e /dev/dri/renderD128 ]; then
+    if [ "$gpu" = auto ] && command -v lspci >/dev/null && lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi nvidia; then echo "  NVIDIA GPU found: needs extra steps, see docs/HARDWARE_ACCELERATION.md (not set up)"
+    else cp host/quadlet-overrides.example/jellyfin.container.d/20-gpu-intel-or-amd.conf.example "$D/20-gpu.conf"; echo "  GPU found (/dev/dri/renderD128): hardware transcoding is allowed for Jellyfin"; fi
+  elif [ "$gpu" != auto ] && [ ! -e /dev/dri/renderD128 ]; then
+    echo "  HOST_GPU=$gpu, but there is no /dev/dri/renderD128 on this machine: no GPU settings were added"
+  fi
+  if [ -e /dev/dri/renderD128 ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
+    echo "  NOTE: you are not in the 'render' group, so Jellyfin cannot use the GPU yet. Run:  sudo usermod -aG render,video $(id -un)   then reboot (once, at the end)."
+  fi
 fi
 # the weekly auto-update schedule (Sunday 04:00 instead of daily); the timer itself is switched on when the services start, below
 T="$HOME/.config/systemd/user/podman-auto-update.timer.d"; mkdir -p "$T"; cp systemd-user/podman-auto-update.timer.d/schedule.conf "$T/"
@@ -97,14 +109,23 @@ for f in $(grep -h '^EnvironmentFile=%h/' quadlet/*.container | sed 's/^Environm
 
 if [ "$start" = 1 ]; then
   say "Downloading images (about 7 GB the first time) and starting"
-  imgs=$(grep -h '^Image=' "$U"/*.container | sed 's/^Image=//' | sort -u); n=$(echo "$imgs" | wc -l); i=0
+  want_units=$(hs_services_closure quadlet "$SERVICES_ENABLED")   # the services you enabled and what they need (their database and cache)
+  imgs=$(for u in $want_units; do sed -n 's/^Image=//p' "$U/$u.container"; done | sort -u); n=$(echo "$imgs" | wc -l | tr -d ' '); i=0
   for img in $imgs; do i=$((i+1)); echo "  [$i/$n] downloading ${img%%@*}"; podman pull -q "$img" >/dev/null || { echo "  FAILED to download $img: check your internet connection and run this script again." >&2; exit 1; }; done
-  systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
-  systemctl --user enable --now podman-auto-update.timer && echo "  Jellyfin will update itself weekly (Sunday 04:00); the others stay on their pinned versions" || echo "  NOTE: could not switch on the weekly update timer: systemctl --user enable --now podman-auto-update.timer"
+  # shellcheck disable=SC2086
+  systemctl --user start $SERVICES_ENABLED
+  if [ -n "$UPDATE_UNITS" ]; then upd="$UPDATE_UNITS will update itself weekly (Sunday 04:00); the others stay on their pinned versions"; else upd="no service is set to update itself (UPDATE_UNITS)"; fi
+  systemctl --user enable --now podman-auto-update.timer && echo "  $upd" || echo "  NOTE: could not switch on the weekly update timer: systemctl --user enable --now podman-auto-update.timer"
   echo "  started. Waiting for them to become healthy (up to 5 minutes)..."
-  for _ in $(seq 1 30); do [ "$(podman ps --format '{{.Status}}' | grep -c '(healthy)')" -ge 11 ] && break; sleep 10; done
+  set -- $(hs_services_expected quadlet); want_healthy="$2"
+  for _ in $(seq 1 30); do [ "$(podman ps --format '{{.Status}}' | grep -c '(healthy)')" -ge "$want_healthy" ] && break; sleep 10; done
+  # never stop anything that is not in the list: say so, and leave the decision to the owner
+  for u in $(hs_units_in quadlet); do
+    case " $(echo $want_units) " in *" $u "*) continue ;; esac
+    if systemctl --user is-active --quiet "$u" 2>/dev/null; then echo "  NOTE: $u is running but is not in SERVICES_ENABLED. It is left running. To stop it: systemctl --user stop $u"; fi
+  done
   scripts/check.sh || true
 else
-  echo; echo "Next: systemctl --user daemon-reload && systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy && systemctl --user enable --now podman-auto-update.timer"
+  echo; echo "Next: systemctl --user daemon-reload && systemctl --user start $SERVICES_ENABLED && systemctl --user enable --now podman-auto-update.timer"
   echo "Then: scripts/check.sh"
 fi

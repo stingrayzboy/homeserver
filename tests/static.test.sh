@@ -80,27 +80,25 @@ test_every_volume_source_is_under_the_home_folder() {
   local bad; bad=$(grep -hE '^Volume=' quadlet/*.container | grep -vE '^Volume=(%h/|[a-z0-9._-]+\.volume:)' | grep -vE '^Volume=(/:/host:|/(sys|run|proc|etc|dev|var/log)(/|:))' || true)
   assert_eq "" "$bad" "volumes whose host side is not under %h"
 }
-test_check_sh_expectations_match_the_units() {
+# what the default settings enable, worked out the way bootstrap.sh and check.sh do
+default_expected() { bash -c '. lib/config.sh && hs_config_load services && . lib/render.sh && hs_services_expected quadlet'; }
+test_check_sh_works_out_what_it_expects_and_the_defaults_expect_every_container_and_healthcheck() {
   local running healthy
   running=$(sed -n 's/^ContainerName=//p' quadlet/*.container | wc -l | tr -d ' ')
   healthy=$(grep -lE '^HealthCmd=' quadlet/*.container | wc -l | tr -d ' ')
-  grep -qE "expect $running running, $((healthy - 0)) healthy|expect $running running" scripts/check.sh || _fail "check.sh expects a different number of running containers than quadlet/ has ($running)"
-  grep -qE "\"\\\$n\" -ge $running \]" scripts/check.sh || _fail "check.sh's running-count test is not -ge $running"
-  # healthy = units with a real health command (a comment line mentioning HealthCmd does not count)
-  local real; real=$(grep -lE '^HealthCmd=' quadlet/*.container | wc -l | tr -d ' ')
-  grep -qE "\"\\\$h\" -ge $real \]" scripts/check.sh || _fail "check.sh's healthy-count test is not -ge $real"
+  assert_eq "$running $healthy" "$(default_expected)" "the default settings expect a different number of containers or healthchecks than quadlet/ has"
+  grep -q 'hs_services_expected' scripts/check.sh || _fail "check.sh does not work out its expectations from the enabled services"
+  if grep -qE '\-ge [0-9]+ \]' scripts/check.sh; then _fail "check.sh has a hardcoded count again"; fi
 }
-test_bootstrap_starts_every_top_level_service() {
-  local line svc unit bad=""
-  line=$(grep -m1 'systemctl --user start jellyfin' scripts/bootstrap.sh)
-  for svc in $(echo "$line" | sed 's/.*systemctl --user start //; s/".*//; s/;.*//'); do [ -f "quadlet/$svc.container" ] || bad="$bad $svc(no unit)"; done
-  # every unit is either started by name, or pulled in by one that is (Requires/After/Wants), or is a network helper
-  for unit in $(cd quadlet && ls *.container | sed 's/\.container$//'); do
-    echo " $line " | grep -q " $unit" && continue
-    grep -lE "^(Requires|Wants|After)=.*\b$unit\.service" quadlet/*.container >/dev/null 2>&1 && continue
-    bad="$bad $unit(never started)"
-  done
-  assert_eq "" "$bad" "units bootstrap would never start"
+test_bootstrap_starts_the_enabled_services_and_the_defaults_reach_every_unit() {
+  local unit bad="" closure
+  grep -q 'systemctl --user start \$SERVICES_ENABLED' scripts/bootstrap.sh || _fail "bootstrap.sh does not start SERVICES_ENABLED"
+  closure=" $(bash -c '. lib/config.sh && hs_config_load services && . lib/render.sh && hs_services_closure quadlet "$SERVICES_ENABLED"' | tr '\n' ' ') "
+  # every container is either enabled by default or pulled in (Requires=) by one that is: a unit that nothing reaches would never run
+  for unit in $(cd quadlet && ls *.container | sed 's/\.container$//'); do case "$closure" in *" $unit "*) ;; *) bad="$bad $unit(never started)" ;; esac; done
+  assert_eq "" "$bad" "units the default settings would never start"
+  for unit in $(sed -n 's/^SERVICES_ENABLED="\([^"]*\)".*/\1/p' config/services.example.conf); do [ -f "quadlet/$unit.container" ] || bad="$bad $unit(no unit)"; done
+  assert_eq "" "$bad" "default enabled services without a unit file"
 }
 
 # ---- secrets and what must stay out of git -----------------------------------------------------------------------------------
@@ -229,8 +227,24 @@ config_keys() { git ls-files 'config/*.example.conf' | while read -r f; do grep 
 code_files() { git ls-files | grep -vE '^(tests/|config/|docs/|README|AGENTS|CLAUDE)' | while read -r f; do [ -f "$f" ] && head -c 60 "$f" | grep -q '^#!' && echo "$f"; done; }
 test_every_setting_in_the_example_files_is_read_by_some_script() {
   local k unused=""
-  for k in $(config_keys); do code_files | xargs grep -lw -- "$k" >/dev/null 2>&1 || unused="$unused $k"; done
+  for k in $(config_keys); do
+    case "$k" in SVC_*) continue ;; esac     # the per-container limits are read by name in lib/render.sh: see the next test
+    code_files | xargs grep -lw -- "$k" >/dev/null 2>&1 || unused="$unused $k"; done
   assert_eq "" "$unused" "settings that no script reads (remove them, or wire them up)"
+}
+test_every_container_has_a_memory_and_a_cpu_setting_and_nothing_else_has() {
+  local u k bad="" want have
+  for u in $(cd quadlet && ls *.container | sed 's/\.container$//'); do
+    k="SVC_$(echo "$u" | tr 'a-z-' 'A-Z_')"; for t in MEMORY_MAX CPUS; do grep -q "^${k}_$t=" config/services.example.conf || bad="$bad ${k}_$t(missing)"; done
+  done
+  want=$(cd quadlet && ls *.container | wc -l | tr -d ' '); have=$(grep -c '^SVC_[A-Z_]*_MEMORY_MAX=' config/services.example.conf)
+  assert_eq "$want" "$have" "memory settings versus container units"
+  assert_eq "$want" "$(grep -c '^SVC_[A-Z_]*_CPUS=' config/services.example.conf)" "CPU settings versus container units"
+  assert_eq "" "$bad" "container units without their limit settings"
+  grep -q 'SVC_' lib/render.sh || _fail "lib/render.sh no longer reads the SVC_ settings"
+  # the defaults must say what the tracked units already say, or the default settings would make drop-ins
+  assert_eq "1g" "$(sed -n 's/^SVC_LOKI_MEMORY_MAX=\([^ ]*\).*/\1/p' config/services.example.conf)" "loki"; assert_eq "384m" "$(sed -n 's/^SVC_ALLOY_MEMORY_MAX=\([^ ]*\).*/\1/p' config/services.example.conf)" "alloy"
+  assert_eq "" "$(grep -h '^PodmanArgs=' quadlet/*.container | sed -E 's/--memory=[^ ]+//g; s/--memory-swap=[^ ]+//g; s/--cpus=[^ ]+//g; s/[[:space:]]+//g' | sed '/^PodmanArgs=$/d')" "a tracked unit has PodmanArgs other than limits (the renderer would drop them)"
 }
 test_no_script_keeps_a_private_default_for_a_setting() {
   local k hits=""
@@ -252,7 +266,7 @@ test_every_script_that_loads_settings_uses_the_one_loader_and_fails_if_it_is_mis
   for f in $(git ls-files 'scripts/*.sh' 'backup/*.sh'); do
     [ "$f" = scripts/config.sh ] && continue   # the tool itself loads in its own way and is tested in config.test.sh
     grep -q 'hs_config_load' "$f" || continue
-    grep -qE '^\. (lib/config\.sh|"\$\(dirname "\$0"\)/\.\./lib/config\.sh") && hs_config_load [a-z ]+ \|\| exit 1' "$f" || bad="$bad $f"
+    grep -qE '^\. (lib/config\.sh|"\$\(dirname "\$0"\)/\.\./lib/config\.sh"|"\$here/\.\./lib/config\.sh") && hs_config_load [a-z ]+ \|\| exit 1' "$f" || bad="$bad $f"
   done
   assert_eq "" "$bad" "scripts that load settings without stopping when that fails"
 }

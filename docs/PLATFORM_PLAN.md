@@ -227,6 +227,18 @@ unit would quietly break monitoring and the health check.
 - `HOST_GPU=none` skips the GPU drop-in and its group note; `intel` and `amd` add it when `/dev/dri/renderD128` exists and say so when it does not;
   `auto` is today's detection.
 
+#### Phase 2a, as built
+
+- Keys: `SERVICES_ENABLED`, `UPDATE_UNITS`, `SVC_<UNIT>_MEMORY_MAX` and `SVC_<UNIT>_CPUS` (13 units, 26 keys) in the new `config/services.example.conf`, and `HOST_GPU`
+  in `host`. The defaults equal what the unit files and `bootstrap.sh` already said: Loki `1g`, Alloy `384m`, nothing else limited, `jellyfin` auto-updates.
+  Two additions to the loader: the type `cpus`, and the word `optional` after a type, which lets a key whose default is a limit be set to empty (no limit).
+- `lib/render.sh` and `scripts/render-units.sh print|apply|check` as described above. `bootstrap.sh` runs `apply`, starts exactly `SERVICES_ENABLED`, pulls only
+  those images and what they Require, waits for the healthy count those services should reach, and says (never acts) when a running service is not enabled.
+  `check.sh` derives its container and healthcheck counts and its web pages from the same list; `drift.sh` ships the renderer to the server in one tar stream
+  and has the server `check` its own drop-ins against its own settings.
+- `apply` also prints the `systemctl --user restart` line for each service whose drop-in changed: a running container keeps its old limits until restarted,
+  and a service is only restarted when its owner says so.
+
 ### Phase 2: configuration reaches the units
 
 - `bootstrap.sh` renders **drop-ins** from the config into `~/.config/containers/systemd/<unit>.container.d/50-config.conf`: published ports,

@@ -97,7 +97,7 @@ test_refuses_to_run_as_root() {
   boot; assert_rc 1; assert_err "not root"
 }
 test_needs_podman() {
-  require_linux || return 0; setup; restricted_path bash env sh id dirname getent cut grep sed mkdir date cat
+  require_linux || return 0; setup; restricted_path bash env sh id dirname basename getent cut grep sed mkdir date cat tr awk head
   boot; assert_rc 1; assert_err "Podman is not installed"
 }
 test_unknown_option_and_help() {
@@ -165,7 +165,7 @@ test_test_mode_skips_the_storage_check_and_says_so() {
 }
 test_starting_also_switches_the_update_timer_on() {
   require_linux || return 0; live; run bash "$B"; assert_rc 0
-  assert_called '^systemctl --user enable --now podman-auto-update.timer'; assert_out "Jellyfin will update itself weekly"
+  assert_called '^systemctl --user enable --now podman-auto-update.timer'; assert_out "jellyfin will update itself weekly"
   assert_before '^systemctl --user start jellyfin' '^systemctl --user enable --now podman-auto-update.timer'
 }
 test_with_no_start_it_tells_you_the_timer_command_and_does_not_run_it() {
@@ -187,6 +187,53 @@ test_the_address_can_come_from_the_settings_and_the_flag_still_wins() {
 test_a_mistake_in_the_settings_stops_before_anything_is_changed() {
   require_linux || return 0; setup; usercfg host 'HOST_ADDRESS=not-an-address'; boot; assert_rc 1; assert_err "config: $HOME/.config/homeserver/host.conf:1: HOST_ADDRESS=not-an-address must be an IPv4 address"
   assert_no_file "$HOME/homeserver"; assert_no_file "$(U)"; assert_not_called '^podman'
+}
+
+# ---- settings that reach the units (phase 2a) ----
+dropins() { find "$(U)" -name '50-config.conf' 2>/dev/null | sort | sed "s#$(U)/##" | tr '\n' ' '; }
+test_with_the_default_settings_bootstrap_writes_no_drop_ins() {
+  require_linux || return 0; setup; boot; assert_rc 0; assert_eq "" "$(dropins)" "drop-ins with the default settings"; assert_out "no drop-ins needed"
+  local f; for f in "$REPO"/quadlet/*; do assert_eq "$(sum_of "$f")" "$(sum_of "$(U)/$(basename "$f")")" "$(basename "$f") differs from git"; done
+}
+test_a_limit_in_the_settings_becomes_a_drop_in_next_to_the_unit_and_goes_away_again() {
+  require_linux || return 0; setup; usercfg services 'SVC_GRAFANA_MEMORY_MAX=512m' 'UPDATE_UNITS="jellyfin nextcloud"'; boot; assert_rc 0
+  assert_eq "grafana.container.d/50-config.conf nextcloud.container.d/50-config.conf " "$(dropins)"; assert_out "grafana:"; assert_file_has "$(U)/grafana.container.d/50-config.conf" "--memory=512m --memory-swap=512m"
+  assert_eq "$(sum_of "$REPO/quadlet/grafana.container")" "$(sum_of "$(U)/grafana.container")" "the tracked unit itself must stay as in git"
+  rm "$HOME/.config/homeserver/services.conf"; boot; assert_rc 0; assert_eq "" "$(dropins)" "the drop-ins were not removed"
+}
+test_bootstraps_other_drop_ins_are_left_alone_when_settings_change() {
+  require_linux || return 0; setup; boot; assert_rc 0; echo "mine" > "$(U)/grafana.container.d/90-mine.conf" 2>/dev/null || { mkdir -p "$(U)/grafana.container.d"; echo mine > "$(U)/grafana.container.d/90-mine.conf"; }
+  usercfg services 'SVC_GRAFANA_MEMORY_MAX=512m'; boot; rm "$HOME/.config/homeserver/services.conf"; boot; assert_eq "mine" "$(cat "$(U)/grafana.container.d/90-mine.conf")"; assert_file "$(U)/jellyfin.container.d/10-local.conf"
+}
+test_a_service_that_does_not_exist_stops_bootstrap_before_anything_is_changed() {
+  require_linux || return 0; setup; usercfg services 'SERVICES_ENABLED="jellyfin plex"'; boot; assert_rc 1; assert_err 'SERVICES_ENABLED lists "plex", which is not a service'
+  assert_no_file "$HOME/homeserver"; assert_no_file "$(U)"; assert_not_called '^podman'
+}
+test_the_default_start_list_is_exactly_what_bootstrap_always_started() {
+  require_linux || return 0; live; run bash "$B"; assert_rc 0
+  assert_called '^systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy$'
+  assert_eq 13 "$(grep -c '^podman pull' "$CALLS")" "images pulled"
+}
+test_only_the_enabled_services_and_what_they_need_are_pulled_and_started() {
+  require_linux || return 0; live; usercfg services 'SERVICES_ENABLED="immich-server"'; run bash "$B"; assert_rc 0
+  assert_called '^systemctl --user start immich-server$'; assert_eq 3 "$(grep -c '^podman pull' "$CALLS")" "images pulled for immich-server, its database and its cache"
+  assert_not_called 'podman pull .*jellyfin'; assert_not_called 'podman pull .*grafana'
+}
+test_a_running_service_that_is_not_enabled_is_reported_and_never_stopped() {
+  require_linux || return 0; live; stub systemctl 'case "$*" in "--user is-active --quiet grafana"|"--user is-active --quiet loki") exit 0 ;; "--user is-active"*) exit 3 ;; esac; exit 0'
+  usercfg services 'SERVICES_ENABLED="jellyfin"'; run bash "$B"; assert_rc 0
+  assert_out "NOTE: grafana is running but is not in SERVICES_ENABLED. It is left running. To stop it: systemctl --user stop grafana"; assert_out "NOTE: loki is running"
+  assert_not_called 'systemctl --user stop'; assert_not_called 'systemctl --user disable'
+}
+test_the_update_message_names_the_configured_units() {
+  require_linux || return 0; live; usercfg services 'UPDATE_UNITS="jellyfin nextcloud"'; run bash "$B"; assert_rc 0; assert_out "jellyfin nextcloud will update itself weekly"
+  usercfg services 'UPDATE_UNITS='; run bash "$B"; assert_out "no service is set to update itself (UPDATE_UNITS)"
+}
+test_the_gpu_setting_none_adds_nothing_and_a_forced_choice_says_when_there_is_no_device() {
+  require_linux || return 0; [ ! -e /dev/dri/renderD128 ] || { skip "this machine has a GPU: the no-device message cannot be tested here"; return 0; }
+  setup; usercfg host 'HOST_GPU=none'; boot; assert_rc 0; assert_out "HOST_GPU=none: no GPU settings are added"; assert_no_file "$(U)/jellyfin.container.d/20-gpu.conf"
+  usercfg host 'HOST_GPU=intel'; boot; assert_rc 0; assert_out "HOST_GPU=intel, but there is no /dev/dri/renderD128 on this machine"; assert_no_file "$(U)/jellyfin.container.d/20-gpu.conf"
+  usercfg host 'HOST_GPU=turbo'; boot; assert_rc 1; assert_err "must be one of: auto|none|intel|amd"
 }
 
 run_tests "$@"
