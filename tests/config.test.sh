@@ -99,6 +99,11 @@ test_path()     { tcase path /a/b ok; tcase path '~/x' ok; tcase path '$HOME/x' 
 test_size()     { tcase size 384m ok; tcase size 1g ok; tcase size 1G ok; tcase size 12 bad; tcase size 1gb bad; }
 test_duration() { tcase duration 30d ok; tcase duration 720h ok; tcase duration 10min ok; tcase duration 15s ok; tcase duration 30 bad; tcase duration 2weeks bad; }
 test_percent()  { tcase percent 10% ok; tcase percent 100% ok; tcase percent 0% ok; tcase percent 10 bad; tcase percent 101% bad; tcase percent 999% bad; }
+test_a_default_with_the_word_optional_may_still_be_set_to_empty() {
+  cfgenv; ex 'LIM=1g # size optional' 'REQ=5 # int'; mach 'LIM='; ldk LIM; assert_rc 0; assert_out 'LIM=[]'
+  mach 'LIM=lots'; ldk LIM; assert_rc 1; assert_err 'must be a size'
+}
+test_cpus()     { tcase cpus 2 ok; tcase cpus 0.5 ok; tcase cpus 1.25 ok; tcase cpus 0 bad; tcase cpus 0.0 bad; tcase cpus -1 bad; tcase cpus 1.2.3 bad; tcase cpus abc bad; }
 test_hostname() { tcase hostname my-box.local ok; tcase hostname server1 ok; tcase hostname -x bad; tcase hostname a_b bad; tcase hostname x- bad; }
 test_target()   { tcase target me@192.168.1.5 ok; tcase target faraz@homeserver.lan ok; tcase target me bad; tcase target @x bad; tcase target 'a@b@c' bad; }
 test_addr()     { tcase addr 192.168.1.50 ok; tcase addr 0.0.0.0 ok; tcase addr 256.1.1.1 bad; tcase addr 1.2.3 bad; tcase addr 1.2.3.4.5 bad; tcase addr host bad; }
@@ -143,8 +148,16 @@ BACKUP_PAUSE_AT=88
 BACKUP_RESUME_AT=80
 BACKUP_GUARD_INTERVAL=10
 RESTIC_PASSWORD_FILE=@HOME@/homeserver/appdata/backup/restic-password
+HOST_GPU=auto
+SERVICES_ENABLED=jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
+UPDATE_UNITS=jellyfin
+SVC_LOKI_MEMORY_MAX=1g
+SVC_ALLOY_MEMORY_MAX=384m
 EOT
-  assert_eq 20 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
+  # every other per-container limit is empty (the units have no limit), so the default settings make no drop-in
+  local others; others=$(bash "$TOOL" show | awk '$1 ~ /^SVC_/ && $1 != "SVC_LOKI_MEMORY_MAX" && $1 != "SVC_ALLOY_MEMORY_MAX" && $2 !~ /^\(/ {print $1}')
+  assert_eq "" "$others" "limits that default to something"
+  assert_eq 49 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
 }
 
 # ---- scripts/config.sh ----

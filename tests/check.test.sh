@@ -51,4 +51,22 @@ test_every_page_down_fails_with_five_not_yet() {
 test_points_to_the_troubleshooting_advice_on_failure() {
   world 13 11 9090=502; run bash "$C"; assert_out "journalctl --user -u"
 }
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- what it expects follows the enabled services (phase 2a) ----
+test_the_default_message_still_names_thirteen_and_eleven_and_the_two_without_a_healthcheck() {
+  world 13 11; run bash "$C"; assert_out "(expect 13 running, 11 healthy: loki and alloy have no healthcheck)"
+}
+test_a_smaller_set_is_judged_against_itself_and_only_its_web_pages_are_asked() {
+  usercfg services 'SERVICES_ENABLED="immich-server"'; world 3 3; run bash "$C"; assert_rc 0; assert_out "(expect 3 running, 3 healthy)"; assert_out "Immich"; assert_out "All good. Open http://192.168.1.50:2283 (Immich)."
+  assert_not_out "Jellyfin"; assert_not_out "Grafana"; assert_not_called 'curl .*:8096'; assert_not_called 'curl .*:3000'
+  world 2 2; run bash "$C"; assert_rc 1; assert_out "Not all up yet"
+}
+test_a_set_without_any_web_page_checks_only_the_containers() {
+  usercfg services 'SERVICES_ENABLED="loki alloy"'; world 2 0; run bash "$C"; assert_rc 0; assert_out "(expect 2 running, 0 healthy: loki and alloy have no healthcheck)"; assert_out "All good."; assert_not_called '^curl'
+}
+test_a_service_that_does_not_exist_is_refused() {
+  usercfg services 'SERVICES_ENABLED="plex"'; world 13 11; run bash "$C"; assert_rc 1; assert_err 'SERVICES_ENABLED lists "plex"'
+}
+
 run_tests "$@"
