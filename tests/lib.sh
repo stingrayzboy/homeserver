@@ -44,9 +44,10 @@ restricted_path() {
 # A private copy of the repository files a script needs, so a test can add or change files without touching the real checkout.
 mkrepo() {
   FAKE="$SB/repo"; mkdir -p "$FAKE"
-  local d; for d in scripts quadlet optional systemd-user env host monitoring backup docs; do [ -e "$REPO/$d" ] && cp -R "$REPO/$d" "$FAKE/"; done
+  local d; for d in scripts quadlet optional systemd-user env host monitoring backup docs lib config; do [ -e "$REPO/$d" ] && cp -R "$REPO/$d" "$FAKE/"; done
   # only what git tracks in optional/: the local-only units must not leak into a test
   rm -f "$FAKE"/optional/*.container "$FAKE"/optional/enabled 2>/dev/null || true
+  rm -rf "$FAKE"/config/local 2>/dev/null || true
 }
 
 # ---- running things ----------------------------------------------------------------------------------------------------------

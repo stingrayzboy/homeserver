@@ -1,6 +1,6 @@
 # Platform plan: one place for the server's settings
 
-**Status:** proposal, for review. Nothing in this document is built yet. **Goal:** turn the bootstrap from a set of scripts with settings buried
+**Status:** phase 1 is built (see "Phase 1, as built" in section 5, which lists where it differs from this plan); phases 2 and 3 are still proposals. **Goal:** turn the bootstrap from a set of scripts with settings buried
 inside them into a platform installer driven by one small, readable configuration, without a big reorganisation and without anything that needs a
 parser to be installed.
 
@@ -170,6 +170,27 @@ Each phase is its own pull request, small enough to review, with the existing 30
 - `backup.sh` reads `RETAIN_*` (the only new knob with behaviour in this phase).
 - **Done when:** the whole suite passes unchanged; new tests cover the loader (below); a golden test proves each default equals the value it replaced;
   `scripts/config.sh check` runs in CI.
+
+#### Phase 1, as built
+
+What was built, and where it differs from the plan above (the differences are on purpose):
+
+- **Three settings files, not six.** `config/host`, `storage` and `backup` exist now. `services`, `network` and `monitoring` are added in the phase
+  whose code reads them, so there are no example files full of settings that do nothing.
+- **Every key in the example files is read by a script.** A test fails if one is not. Keys listed in section 3 for later phases (`HOST_GPU`,
+  `SERVICES_*`, `SVC_*`, `PORT_*`, `EXPOSE_*`, `*_SCHEDULE`, `PROM_RETENTION` ...) are not accepted yet.
+- **`LAB_ROOT` and `BACKUP_HOST_DIR` are not keys yet.** The snapshot of `/etc` is written by a root-owned system unit
+  (`homeserver-host-snapshot`) that must agree with `backup.sh` on that folder; they are made configurable together in phase 3. Other paths under
+  `~/homelab` are individual keys (`BACKUP_STATE`, `BACKUP_PROM_DIR`), so `LAB_ROOT` is not needed for them.
+- **`gpu-metrics.sh` is not converted.** Its only setting is an optional command line argument, and the unit passes none.
+- **Installed copies stop instead of guessing (section 4 said they would fall back).** A fallback would keep a second copy of every default in
+  each script, which is exactly what this change removes. `setup-backup.sh` now installs the loader and the defaults next to the scripts
+  (`~/homelab/backup`, `~/homelab/lib`, `~/homelab/config`), and a copy that cannot find them stops with an error before it touches anything.
+  A server whose backup scripts were installed before this change keeps running its old copies until `setup-backup.sh` is run again.
+- **New behaviour in phase 1:** `RETAIN_*` (the retention, previously typed into `backup.sh`), `HOST_HOSTNAME` (checked by `preflight.sh`, never
+  changed), `HOST_ADDRESS` and `HOMESERVER` as settings. Everything else reproduces the old default exactly (a test lists all 20).
+- **A mistake in a settings file stops the script before it changes anything**, with the file, the line and what is wrong (section 7, question 3).
+- `scripts/config.sh check|show|get` is the one tool for looking at the settings.
 
 ### Phase 2: configuration reaches the units
 
