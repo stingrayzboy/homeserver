@@ -113,4 +113,35 @@ test_final_check_catches_a_unit_whose_folder_is_missing() {
   echo 'EnvironmentFile=%h/homeserver/appdata/ghost/ghost.env' >> "$FAKE/quadlet/jellyfin.container"
   boot; assert_rc 1; assert_out "MISSING password file: ~/homeserver/appdata/ghost/ghost.env"
 }
+# ---- the weekly auto-update timer ----
+test_installs_the_weekly_auto_update_schedule() {
+  require_linux || return 0; setup; boot; assert_rc 0
+  local f="$HOME/.config/systemd/user/podman-auto-update.timer.d/schedule.conf"
+  assert_file "$f"; assert_eq "$(sum_of "$REPO/systemd-user/podman-auto-update.timer.d/schedule.conf")" "$(sum_of "$f")" "the installed schedule differs from git"
+  assert_file_has "$f" "OnCalendar=Sun"
+}
+test_the_schedule_is_put_back_when_it_was_changed_by_hand() {
+  require_linux || return 0; setup; boot; local f="$HOME/.config/systemd/user/podman-auto-update.timer.d/schedule.conf"
+  echo "[Timer]" > "$f"; boot; assert_rc 0; assert_file_has "$f" "OnCalendar=Sun"
+}
+
+# ---- "live" runs: HOME is the real home, so the timer is in play (everything outside the repo is still pretend) ----
+live() {
+  setup; stub getent 'echo "u:x:1000:1000::$HOME:/bin/bash"'; stub sleep 'exit 0'
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE/scripts/check.sh"; chmod +x "$FAKE/scripts/check.sh"
+  stub podman 'case "$1" in ps) for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "Up (healthy)"; done ;; esac; exit 0'
+}
+test_starting_also_switches_the_update_timer_on() {
+  require_linux || return 0; live; run bash "$B"; assert_rc 0
+  assert_called '^systemctl --user enable --now podman-auto-update.timer'; assert_out "Jellyfin will update itself weekly"
+  assert_before '^systemctl --user start jellyfin' '^systemctl --user enable --now podman-auto-update.timer'
+}
+test_with_no_start_it_tells_you_the_timer_command_and_does_not_run_it() {
+  require_linux || return 0; live; run bash "$B" --no-start; assert_rc 0
+  assert_not_called 'enable --now podman-auto-update.timer'; assert_out "enable --now podman-auto-update.timer"
+}
+test_a_timer_that_cannot_be_enabled_is_reported_not_fatal() {
+  require_linux || return 0; live; stub systemctl 'case "$*" in *enable*) exit 1 ;; esac; exit 0'; run bash "$B"; assert_rc 0; assert_out "could not switch on the weekly update timer"
+}
+
 run_tests "$@"
