@@ -16,7 +16,9 @@ setup() {
   stub systemctl 'case "$*" in "cat systemd-networkd-wait-online.service") exit "${HAS_NETWORKD:-0}" ;; esac; exit 0'
   stub apt-get 'exit 0'; stub visudo 'exit 0'
 }
-sk() { run bash "$SK" "$@"; }
+# The script asks the real file system whether /etc/default/kodi-appliance exists (no sudo), so on a box that already has Kodi set up the answer
+# would depend on the machine. Run a copy that asks about a sandbox file instead; everything else is unchanged.
+sk() { sed "s#\[ ! -e /etc/default/kodi-appliance \]#[ ! -e \"$SB/kodi-appliance.default.exists\" ]#" "$SK" > "$SB/setup-kodi.sh"; run bash "$SB/setup-kodi.sh" "$@"; }
 
 test_help_and_unknown_option() {
   require_linux || return 0; setup; sk --help; assert_rc 0; assert_out "--no-autostart"; assert_out "--vm"; assert_out "--undo"
@@ -75,6 +77,10 @@ test_the_boot_wait_is_capped_only_where_the_unit_exists() {
 }
 test_a_normal_install_writes_the_default_settings_but_never_over_existing_ones() {
   require_linux || return 0; setup; sk; assert_called 'install -m 644 host/kodi/kodi-appliance.default /etc/default/kodi-appliance'
+}
+test_existing_default_settings_are_left_alone() {
+  require_linux || return 0; setup; : > "$SB/kodi-appliance.default.exists"; sk; assert_rc 0
+  assert_not_called 'kodi-appliance.default /etc/default/kodi-appliance'; assert_not_called 'tee /etc/default/kodi-appliance'
 }
 test_vm_mode_uses_the_display_adapter_or_a_dummy_screen() {
   require_linux || return 0; setup; sk --vm; assert_rc 0
