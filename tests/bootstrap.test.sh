@@ -125,11 +125,29 @@ test_the_schedule_is_put_back_when_it_was_changed_by_hand() {
   echo "[Timer]" > "$f"; boot; assert_rc 0; assert_file_has "$f" "OnCalendar=Sun"
 }
 
-# ---- "live" runs: HOME is the real home, so the timer is in play (everything outside the repo is still pretend) ----
+# ---- "live" runs: HOME is the real home, so the storage check and the timer are in play (everything outside the repo is still pretend) ----
 live() {
   setup; stub getent 'echo "u:x:1000:1000::$HOME:/bin/bash"'; stub sleep 'exit 0'
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE/scripts/check.sh"; chmod +x "$FAKE/scripts/check.sh"
+  printf '#!/usr/bin/env bash\necho "preflight ran" >> "$CALLS"; [ -z "${PREFLIGHT_RC:-}" ] || { echo "  ✘ pretend storage problem"; exit "$PREFLIGHT_RC"; }; exit 0\n' > "$FAKE/scripts/preflight.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE/scripts/check.sh"; chmod +x "$FAKE/scripts/preflight.sh" "$FAKE/scripts/check.sh"
   stub podman 'case "$1" in ps) for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "Up (healthy)"; done ;; esac; exit 0'
+}
+test_the_storage_check_runs_first_and_a_failure_stops_everything() {
+  require_linux || return 0; live; export PREFLIGHT_RC=1; run bash "$B" --no-start; assert_rc 1
+  assert_out "0/6 Storage"; assert_out "pretend storage problem"; assert_err "Storage is not fully available, so nothing was changed"; assert_err "--skip-storage-check"
+  assert_no_file "$HOME/homeserver"; assert_no_file "$HOME/homelab"; assert_no_file "$(U)"; assert_not_out "1/6 Folders"
+  assert_not_called '^podman unshare'; assert_not_called '^systemctl'
+}
+test_a_passing_storage_check_lets_it_carry_on() {
+  require_linux || return 0; live; run bash "$B" --no-start; assert_rc 0; assert_out "0/6 Storage"; assert_out "1/6 Folders"; assert_called '^preflight ran'
+  assert_dir "$HOME/homeserver/appdata"
+}
+test_skip_storage_check_warns_and_carries_on() {
+  require_linux || return 0; live; export PREFLIGHT_RC=1; run bash "$B" --no-start --skip-storage-check; assert_rc 0
+  assert_out "WARNING: storage check skipped"; assert_not_called '^preflight ran'; assert_out "1/6 Folders"
+}
+test_test_mode_skips_the_storage_check_and_says_so() {
+  require_linux || return 0; setup; stub getent 'echo "u:x:1:1::/somewhere/else:/bin/bash"'; boot; assert_rc 0; assert_out "test mode: the storage check is skipped"
 }
 test_starting_also_switches_the_update_timer_on() {
   require_linux || return 0; live; run bash "$B"; assert_rc 0

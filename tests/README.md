@@ -28,7 +28,8 @@ read the repository itself still run. GitHub Actions runs the full suite on ever
 | `static.test.sh` | the repository itself: syntax, executable bits, pinned images, unit names/networks/dependencies, `check.sh` counts match the units, secrets and the download stack stay out of git, manifests point at real files, JSON/XML, the Kodi sudoers rule allows nothing but two console switches, markdown links |
 | `secrets.test.sh` | `setup-secrets.sh`: files created private, pairs agree, never overwritten, nothing printed without a terminal, every prompt rule |
 | `check.test.sh` | `check.sh`: pass/fail on container counts and each web page |
-| `bootstrap.test.sh` | `bootstrap.sh` in test mode: folders, units, configs, address detection, idempotence |
+| `bootstrap.test.sh` | `bootstrap.sh`: folders, units, configs, address detection, idempotence; the storage check runs first and a failure stops everything; the weekly auto-update timer is installed and switched on |
+| `preflight.test.sh` | `preflight.sh` against pretend disks: unassigned LVM space, an unpartitioned tail, a filesystem smaller than its volume, read-only, low space, unmounted fstab drives, dangling links |
 | `deploy.test.sh` | `deploy.sh`: dry run, `--apply` order (backup, copy, pre-pull, restart), optional units, secrets created on the server |
 | `drift.test.sh` | `drift.sh`: what counts as drift, optional files, secret masking |
 | `backup.test.sh` | `backup.sh`: dumps, failure statuses, heat guard, upgrade wait, metrics |
