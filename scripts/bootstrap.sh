@@ -18,6 +18,8 @@ while [ $# -gt 0 ]; do
 done
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 cd "$(dirname "$0")/.."
+# the settings (scripts/config.sh show); a mistake in a settings file stops here, before anything is changed
+. lib/config.sh && hs_config_load host storage backup || exit 1
 say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
 # A test run with another HOME must not touch the real systemd or start anything.
@@ -30,6 +32,7 @@ else
   scripts/preflight.sh || { echo "Storage is not fully available, so nothing was changed. Fix what is listed above and run this again (or, if you are sure, add --skip-storage-check)." >&2; exit 1; }
 fi
 [ "$live" = 0 ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || echo "NOTE: services will not start at boot until you run: sudo loginctl enable-linger $(id -un)"
+address="${address:-$HOST_ADDRESS}"
 if [ -z "$address" ]; then
   # the first private LAN address: not Podman's or Docker's bridge (10.88-89, 172.17) and not Tailscale's (100.64-127)
   for a in $( (hostname -I 2>/dev/null || true) ); do

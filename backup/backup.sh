@@ -3,17 +3,18 @@
 #   1. refuse to run unless the backup drive is really mounted (so a missing drive can never fill the SSD)
 #   2. dump both databases (never copy a live Postgres folder) and check the dumps
 #   3. restic backup of the whole server (see the list below), under `podman unshare` so files owned by containers are readable
-#   4. keep 7 daily, 4 weekly, 12 monthly snapshots
+#   4. keep RETAIN_DAILY daily, RETAIN_WEEKLY weekly and RETAIN_MONTHLY monthly snapshots (default 7, 4, 12; scripts/config.sh show)
 #   5. write backup.prom for Prometheus (last success, status, size, free space)
 # A restic warning about unreadable files counts as a FAILED backup (status 2), not a success.
 set -uo pipefail
-MOUNT="${BACKUP_MOUNT:-/mnt/backup}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load storage backup || exit 1   # the settings: see scripts/config.sh show
+MOUNT="$BACKUP_MOUNT"
 export RESTIC_REPOSITORY="$MOUNT/restic"
-export RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-$HOME/homeserver/appdata/backup/restic-password}"
-PROM_DIR="${BACKUP_PROM_DIR:-$HOME/homelab/monitoring/textfile}"
-STATE="${BACKUP_STATE:-$HOME/homelab/backup}"
-DUMPS="${BACKUP_DUMPS:-$HOME/backup-dumps}"
-HS="${BACKUP_DATA_ROOT:-$HOME/homeserver}"
+export RESTIC_PASSWORD_FILE
+PROM_DIR="$BACKUP_PROM_DIR"
+STATE="$BACKUP_STATE"
+DUMPS="$BACKUP_DUMPS"
+HS="$BACKUP_DATA_ROOT"
 mkdir -p "$STATE" "$DUMPS"
 start=$(date +%s)
 last_ok=$(cat "$STATE/last_success" 2>/dev/null || echo 0)
@@ -79,7 +80,7 @@ max_temp() {
 }
 # Pauses restic (SIGSTOP) when the CPU gets too hot and resumes it (SIGCONT) when it has cooled. A paused backup holds no extra load and loses nothing.
 heat_guard() {
-  local hi="${BACKUP_PAUSE_AT:-88}" lo="${BACKUP_RESUME_AT:-80}" every="${BACKUP_GUARD_INTERVAL:-10}" paused=0 t
+  local hi="$BACKUP_PAUSE_AT" lo="$BACKUP_RESUME_AT" every="$BACKUP_GUARD_INTERVAL" paused=0 t
   while sleep "$every"; do
     t=$(max_temp); [ -n "$t" ] || continue
     if [ "$paused" = 0 ] && [ "$t" -ge "$hi" ]; then pkill -STOP -x restic; paused=1; log "CPU at ${t}C: pausing the backup until it is below ${lo}C"
@@ -142,7 +143,7 @@ status=0; [ "${hostwarn:-0}" = 1 ] && status=2
 if [ "$rc" = 3 ]; then status=2; log "WARNING: restic could not read some files"
 elif [ "$rc" != 0 ]; then fail "restic backup exited with $rc"; fi
 
-if ! restic forget --tag nightly --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune; then log "WARNING: pruning old snapshots failed"; [ "$status" = 0 ] && status=2; fi
+if ! restic forget --tag nightly --group-by host,tags --keep-daily "$RETAIN_DAILY" --keep-weekly "$RETAIN_WEEKLY" --keep-monthly "$RETAIN_MONTHLY" --prune; then log "WARNING: pruning old snapshots failed"; [ "$status" = 0 ] && status=2; fi
 [ "$status" = 0 ] && { last_ok=$(date +%s); echo "$last_ok" > "$STATE/last_success"; }
 metrics "$status"; log "done, status $status, $(( $(date +%s) - start )) s"
 exit "$status"

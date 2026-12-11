@@ -17,7 +17,8 @@
 # It is safe to run again: a drive already set up, a password that exists and a repository that exists are left alone.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
-MOUNT=/mnt/backup; DEVICE=""; generate=0; print=0; erase=""
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load storage backup || exit 1   # the settings: scripts/config.sh show
+MOUNT="$BACKUP_MOUNT"; DEVICE=""; generate=0; print=0; erase=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --device) DEVICE="$2"; shift ;; --mount) MOUNT="$2"; shift ;; --generate) generate=1 ;; --print) print=1 ;; --erase) erase="$2"; shift ;;
@@ -28,7 +29,7 @@ done
 [ "$(id -u)" != 0 ] || { echo "Run this as your normal user, not root: the backup belongs to you. It uses sudo only where needed." >&2; exit 1; }
 person=0; if [ -t 0 ] && [ -t 1 ]; then person=1; fi
 say() { printf '%s\n' "$*"; }; rule() { say "------------------------------------------------------------------------"; }
-PWF="$HOME/homeserver/appdata/backup/restic-password"
+PWF="$RESTIC_PASSWORD_FILE"
 
 # ---------------------------------------------------------------- 1. the drive
 rule; say "1. The backup drive"; rule
@@ -120,7 +121,10 @@ else restic init >/dev/null && say "Created the encrypted repository at $RESTIC_
 
 # ---------------------------------------------------------------- 4. scripts and timers
 rule; say "4. Scripts and timers"; rule
-install -d "$HOME/homelab/backup" "$HOME/.config/systemd/user" "$HOME/homelab/monitoring/textfile"
+install -d "$HOME/homelab/backup" "$HOME/homelab/lib" "$HOME/homelab/config" "$HOME/.config/systemd/user" "$HOME/homelab/monitoring/textfile"
+# the scripts below run from ~/homelab, outside this checkout, so the settings loader and the defaults travel with them (the same layout: backup/ lib/ config/)
+install -m 644 "$root/lib/config.sh" "$HOME/homelab/lib/config.sh"
+for f in "$root"/config/*.example.conf; do install -m 644 "$f" "$HOME/homelab/config/$(basename "$f")"; done
 for f in backup restore verify restore-server; do install -m 755 "$root/backup/$f.sh" "$HOME/homelab/backup/$f.sh"; done
 # the root-level half: a nightly snapshot of /etc and other files only root can read. The script is installed root-owned: a file you can edit must never run as root.
 sudo install -m 755 -o root -g root "$root/backup/host-snapshot.sh" /usr/local/sbin/homeserver-host-snapshot

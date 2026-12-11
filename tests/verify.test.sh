@@ -63,4 +63,18 @@ test_the_read_subset_follows_the_day_of_the_month() {
   assert_out "restic check (reading"
 }
 test_the_read_subset_can_be_overridden() { require_linux || return 0; vf_world; export VERIFY_SUBSET=3%; run bash "$V"; assert_rc 0; assert_called 'check --read-data-subset=3%'; }
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+test_the_sample_size_comes_from_the_settings() {
+  require_linux || return 0; vf_world; unset VERIFY_SAMPLE; usercfg backup 'VERIFY_SAMPLE=3'; run bash "$V"; assert_rc 0; assert_out "restoring and comparing up to 3 random files"
+}
+test_without_a_setting_the_sample_is_twenty_and_the_subset_follows_the_calendar() {
+  require_linux || return 0; vf_world; unset VERIFY_SAMPLE; run bash "$V"; assert_rc 0; assert_out "up to 20 random files"
+  if [ "$(date +%-d)" -le 7 ]; then assert_called 'check .*100%'; else assert_called 'check .*10%'; fi
+}
+test_a_subset_in_the_settings_replaces_the_calendar_rule() {
+  require_linux || return 0; vf_world; unset VERIFY_SAMPLE VERIFY_SUBSET; usercfg backup 'VERIFY_SUBSET=25%'; run bash "$V"; assert_rc 0; assert_called 'check .*25%'
+}
+
 run_tests "$@"

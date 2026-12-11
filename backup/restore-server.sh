@@ -22,8 +22,9 @@
 #           --root DIR             put the /etc files under DIR instead of / (tests only)
 #           --force                go on although ~/homeserver already has files in it
 set -euo pipefail
-MODE=""; APPLY=0; FORCE=0; MOUNT=/mnt/backup; REPO_DIR=""; SNAP=latest; SKIP=""; ROOT=/
-PWF="$HOME/homeserver/appdata/backup/restic-password"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load storage backup || exit 1   # the settings: see scripts/config.sh show
+MODE=""; APPLY=0; FORCE=0; REPO_DIR=""; SNAP=latest; SKIP=""; ROOT=/
+MOUNT="$BACKUP_MOUNT"; PWF="$RESTIC_PASSWORD_FILE"
 here="$(cd "$(dirname "$0")" && pwd)"
 while [ $# -gt 0 ]; do
   case "$1" in

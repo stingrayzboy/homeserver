@@ -91,4 +91,11 @@ test_mask_leaves_ordinary_lines_alone() {
 test_mask_is_case_insensitive() {
   require_linux || return 0; load_mask; assert_not_contains "$(echo 'db_password=hunter2' | mask)" hunter2
 }
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+test_the_server_address_can_come_from_the_settings() {
+  require_linux || return 0; setup; unset HOMESERVER; usercfg host 'HOMESERVER=me@192.0.2.99'; drift; assert_not_out "set HOMESERVER"; assert_called 'me@192.0.2.99'
+}
+
 run_tests "$@"

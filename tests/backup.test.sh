@@ -96,4 +96,37 @@ test_a_hot_cpu_pauses_restic_and_a_cooled_one_resumes_it() {
 }
 test_a_cool_cpu_never_pauses() { require_linux || return 0; bk_world; echo 60 > "$SB/temp"; export BACKUP_TEMP_FILE="$SB/temp"; run bash "$B"; assert_rc 0; assert_not_called 'pkill -STOP'; assert_not_out "pausing"; }
 test_restic_is_always_resumed_at_the_end() { require_linux || return 0; bk_world; run bash "$B"; assert_called 'pkill -CONT -x restic'; }
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- settings (scripts/config.sh): the retention is no longer typed into the script ----
+test_the_retention_comes_from_the_settings_and_the_defaults_are_unchanged() {
+  require_linux || return 0; bk_world; usercfg backup 'RETAIN_DAILY=3' 'RETAIN_MONTHLY=6'; run bash "$B"; assert_rc 0
+  assert_called 'restic forget --tag nightly --group-by host,tags --keep-daily 3 --keep-weekly 4 --keep-monthly 6 --prune'
+}
+test_an_environment_variable_beats_the_settings_file() {
+  require_linux || return 0; bk_world; usercfg backup 'RETAIN_DAILY=3'; export RETAIN_DAILY=9; run bash "$B"; assert_rc 0; assert_called -- '--keep-daily 9 '
+}
+test_a_mistake_in_the_settings_stops_the_backup_before_it_touches_anything() {
+  require_linux || return 0; bk_world; usercfg backup 'RETAIN_DAILY=abc'; run bash "$B"; assert_rc 1; assert_err "config: $HOME/.config/homeserver/backup.conf:1: RETAIN_DAILY=abc must be a whole number"
+  assert_not_called '^restic'; assert_not_called '^podman'; assert_eq 0 "$(ls "$SB/dumps" | wc -l | tr -d ' ')" "dumps written"; assert_no_file "$SB/prom/backup.prom"
+}
+test_the_heat_guard_limits_come_from_the_settings() {
+  # the pretend restic heats the CPU to 95 C: the default (pause at 88) pauses, so a limit of 97 from the settings must not
+  require_linux || return 0; bk_world; usercfg backup 'BACKUP_PAUSE_AT=97' 'BACKUP_RESUME_AT=90'; export RESTIC_HEAT=1 BACKUP_TEMP_FILE="$SB/temp"; echo 60 > "$BACKUP_TEMP_FILE"
+  run bash "$B"; assert_rc 0; assert_not_out "pausing the backup"; assert_not_called 'pkill -STOP'
+}
+test_a_resume_temperature_above_the_pause_temperature_is_refused() {
+  require_linux || return 0; bk_world; usercfg backup 'BACKUP_PAUSE_AT=70' 'BACKUP_RESUME_AT=75'; run bash "$B"; assert_rc 1; assert_err "BACKUP_RESUME_AT (75) must be lower than BACKUP_PAUSE_AT (70)"; assert_not_called '^restic'
+}
+test_the_installed_copy_under_homelab_finds_its_loader_and_defaults_next_to_it() {
+  require_linux || return 0; bk_world; mkdir -p "$HOME/homelab/backup" "$HOME/homelab/lib" "$HOME/homelab/config"
+  cp "$REPO/backup/backup.sh" "$HOME/homelab/backup/"; cp "$REPO/lib/config.sh" "$HOME/homelab/lib/"; cp "$REPO"/config/*.example.conf "$HOME/homelab/config/"
+  run bash "$HOME/homelab/backup/backup.sh"; assert_rc 0; assert_out "done, status 0"; assert_called 'keep-daily 7 --keep-weekly 4 --keep-monthly 12'
+}
+test_without_the_loader_next_to_it_an_installed_copy_stops_instead_of_guessing() {
+  require_linux || return 0; bk_world; mkdir -p "$HOME/homelab/backup"; cp "$REPO/backup/backup.sh" "$HOME/homelab/backup/"
+  run bash "$HOME/homelab/backup/backup.sh"; assert_rc 1; assert_not_called '^restic'
+}
+
 run_tests "$@"

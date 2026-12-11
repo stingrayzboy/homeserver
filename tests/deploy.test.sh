@@ -91,4 +91,15 @@ test_the_timer_dropin_is_synced_too() {
 test_drop_in_folders_on_the_server_are_protected_from_delete() {
   require_linux || return 0; setup; dry; assert_called "rsync -ain --checksum --delete --exclude=\*.d/ --exclude=\*.d "
 }
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- settings ----
+test_the_server_address_can_come_from_the_settings() {
+  require_linux || return 0; setup; unset HOMESERVER; usercfg host 'HOMESERVER=me@192.0.2.99'; dry; assert_rc 0; assert_called 'me@192.0.2.99'
+}
+test_a_missing_address_says_where_to_put_it() {
+  require_linux || return 0; setup; unset HOMESERVER; dry; assert_rc 1; assert_err "set HOMESERVER=<user>@<server-ip>"; assert_err "host.conf"
+}
+
 run_tests "$@"

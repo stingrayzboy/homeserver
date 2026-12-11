@@ -15,7 +15,9 @@
 # Not checked (they hold your data, not configuration): Grafana's own database, Prometheus and Loki data, media, photos.
 # Any differing text is shown with secret-looking values masked.
 set -euo pipefail
-HOST="${HOMESERVER:?set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load host || exit 1   # the settings: scripts/config.sh show
+HOST="$HOMESERVER"
+[ -n "$HOST" ] || { echo "$0: set HOMESERVER=<user>@<server-ip>, for example: export HOMESERVER=me@192.168.1.50 (or HOMESERVER=... in ~/.config/homeserver/host.conf)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 drift=0

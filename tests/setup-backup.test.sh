@@ -63,4 +63,16 @@ test_erasing_without_a_person_or_a_matching_flag_is_impossible() {
   # a block device is needed to get past the first check; /dev/null is not one, so this proves nothing is wiped on the way to the prompt
   sb --device /dev/null --erase /dev/null; assert_rc 1; assert_not_called 'wipefs'; assert_not_called 'mkfs'
 }
+# a settings file for this (pretend) machine: usercfg GROUP LINE...
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+test_the_settings_loader_and_defaults_are_installed_next_to_the_backup_scripts() {
+  require_linux || return 0; setup; sb --generate; assert_rc 0
+  assert_file "$HOME/homelab/lib/config.sh"; local f; for f in "$REPO"/config/*.example.conf; do assert_file "$HOME/homelab/config/$(basename "$f")"; done
+  assert_eq "$(sum_of "$REPO/lib/config.sh")" "$(sum_of "$HOME/homelab/lib/config.sh")" "the installed loader differs from git"
+}
+test_the_mount_default_and_the_password_file_come_from_the_settings() {
+  require_linux || return 0; setup; usercfg backup "RESTIC_PASSWORD_FILE=$SB/chosen-pw"; run bash "$SBK" --mount "$MNT" --generate; assert_rc 0; assert_file "$SB/chosen-pw"; assert_mode "$SB/chosen-pw" 600
+}
+
 run_tests "$@"

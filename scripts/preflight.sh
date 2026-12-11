@@ -10,14 +10,16 @@
 #   3. there is enough free space for the images and data (default 20 GB; PREFLIGHT_MIN_FREE_GB);
 #   4. every drive listed in /etc/fstab is mounted (a missing drive silently turns its folder into an empty folder on the system disk);
 #   5. the data folders exist or can be created, and are not broken links to a missing drive.
-# Settings for odd machines: PREFLIGHT_MIN_FREE_GB (20), PREFLIGHT_MAX_UNUSED_MB (1024: unused space tolerated), PREFLIGHT_FSTAB (/etc/fstab).
+# Settings (scripts/config.sh show): PREFLIGHT_MIN_FREE_GB (20), PREFLIGHT_MAX_UNUSED_MB (1024: unused space tolerated), PREFLIGHT_FSTAB (/etc/fstab),
+# HOST_HOSTNAME (empty: not checked). Change them in ~/.config/homeserver/storage.conf, or with an environment variable of the same name.
 set -u
 case "${1:-}" in
   -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
 esac
-min_free_gb="${PREFLIGHT_MIN_FREE_GB:-20}"; max_unused_mb="${PREFLIGHT_MAX_UNUSED_MB:-1024}"; fstab="${PREFLIGHT_FSTAB:-/etc/fstab}"
+. "$(dirname "$0")/../lib/config.sh" && hs_config_load host storage || exit 1   # the settings: scripts/config.sh show
+min_free_gb="$PREFLIGHT_MIN_FREE_GB"; max_unused_mb="$PREFLIGHT_MAX_UNUSED_MB"; fstab="$PREFLIGHT_FSTAB"
 if [ -t 1 ]; then G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'; else G=""; R=""; Y=""; N=""; fi
 fails=0
 ok()   { printf '  %s✔%s %s\n' "$G" "$N" "$*"; }
@@ -112,6 +114,14 @@ if [ -r "$fstab" ]; then
   done < "$fstab"
   [ "$n" -gt 0 ] || ok "no extra drives to mount"
 else note "$fstab not readable: drives not checked"; fi
+
+# the host name, when the settings say what it should be
+if [ -n "$HOST_HOSTNAME" ]; then
+  echo; echo "Host name"
+  now="$(hostname 2>/dev/null)"
+  if [ "$now" = "$HOST_HOSTNAME" ]; then ok "this machine is called $now, as HOST_HOSTNAME says"
+  else bad "this machine is called \"$now\" but HOST_HOSTNAME says \"$HOST_HOSTNAME\"" "Rename it (sudo hostnamectl set-hostname $HOST_HOSTNAME) or correct HOST_HOSTNAME (scripts/config.sh show). This check never renames anything."; fi
+fi
 
 # 5. the data folders
 echo; echo "Data folders"
