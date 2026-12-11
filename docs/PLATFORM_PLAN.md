@@ -1,0 +1,227 @@
+# Platform plan: one place for the server's settings
+
+**Status:** proposal, for review. Nothing in this document is built yet. **Goal:** turn the bootstrap from a set of scripts with settings buried
+inside them into a platform installer driven by one small, readable configuration, without a big reorganisation and without anything that needs a
+parser to be installed.
+
+## 1. Why
+
+Today the settings of this server are spread through the code:
+
+| What | Where it lives today |
+| --- | --- |
+| Where data and monitoring live (`~/homeserver`, `~/homelab`) | about 40 literals across scripts and unit files |
+| The backup drive, state, dump and snapshot folders | `${BACKUP_MOUNT:-/mnt/backup}` style defaults, repeated in five scripts |
+| Backup retention (7 daily, 4 weekly, 12 monthly) | one `restic forget` line in `backup/backup.sh` |
+| Backup, verify and update times (03:30, Sunday 05:30, Sunday 04:00) | three timer files |
+| How hot the CPU may get during a backup (pause at 88, resume at 80) | defaults inside `backup/backup.sh` |
+| Which services start | a hand-typed list in `scripts/bootstrap.sh`, plus `optional/enabled` |
+| Ports and who may reach them | `PublishPort=` lines in each unit (LAN for most, `127.0.0.1` for Loki and Alloy) |
+| Memory limits | `PodmanArgs=--memory=...` on two of sixteen units |
+| Metric and log retention (30 days) | `prometheus.container` and `loki-config.yml` |
+| The free space the server needs (20 GB) | defaults inside `scripts/preflight.sh` |
+
+To change one of these you edit code, and nothing tells you what the effective settings are. This plan gives each of them a single named setting
+with a documented default that equals today's value, so **the first phase changes no behaviour at all**.
+
+**Not goals:** a new directory layout (section 8), a templating or deployment framework, storing secrets, replacing the quadlet files, or managing
+more than one server.
+
+## 2. The format: files Bash reads itself
+
+No YAML, TOML or JSON: reading those from Bash needs a parser (`yq`, `jq`, Python) installed on every server and on the Mac that runs
+`deploy.sh`. The format is flat `KEY=value` lines:
+
+```bash
+# config/storage.example.conf
+BACKUP_MOUNT=/mnt/backup            # path
+PREFLIGHT_MIN_FREE_GB=20            # int
+RETAIN_DAILY=7                      # int
+```
+
+Rules (a loader that enforces them is the heart of phase 1):
+
+1. **Never `source`d, never `eval`ed.** A sourced file can run commands, so a typo or a pasted line could do harm as the user running the
+   installer. The loader reads the file line by line, checks every line against a strict pattern, and only then assigns the variable with
+   `printf -v`. A line that does not match is an error that names the file and line number; nothing is assigned.
+2. **A line is** blank, a `#` comment, or `KEY=value` where `KEY` matches `^[A-Z][A-Z0-9_]*$`. The value is either bare (`[A-Za-z0-9._/:@%+,=~ -]`
+   without leading or trailing spaces) or in double quotes with no `"`, `$`, backtick or backslash inside. No command substitution, no variable
+   expansion. The one exception is a leading `~/` or `$HOME/`, which the loader replaces with the home folder itself (so the defaults stay
+   readable and today's `$HOME/homeserver` is exactly reproduced).
+3. **No arrays, no associative arrays.** `deploy.sh` runs on the Mac's Bash 3.2. Lists are space-separated words
+   (`SERVICES_ENABLED="jellyfin immich nextcloud"`); per-service settings use a prefixed name (`SVC_LOKI_MEMORY_MAX=1g`).
+4. **The example files are the schema.** A key that is not in `config/*.example.conf` is rejected (this catches typos such as
+   `BACKUP_MOUT=`). The trailing comment of each example line names its type: `str`, `int`, `bool` (`yes`/`no`), `path`, `size` (`384m`, `1g`),
+   `duration` (`30d`, `720h`, `10min`), `calendar` (a systemd `OnCalendar` value, also checked with `systemd-analyze calendar` when present),
+   `addr` (an IPv4 address or empty), or `list` of allowed words. The loader checks each value against its type.
+5. **The existing environment variable names are the keys.** `BACKUP_MOUNT`, `BACKUP_DUMPS`, `VERIFY_SAMPLE`, `PREFLIGHT_MIN_FREE_GB` and the rest
+   already exist and the 300 tests use them. They keep their names and keep winning over the files, so nothing churns.
+
+### Secrets stay out
+
+- Keys whose name contains `PASSWORD`, `SECRET`, `TOKEN`, `KEY` or `CREDENTIAL` are **refused**, unless the name ends in `_FILE`, `_PATH` or `_DIR`
+  (so `RESTIC_PASSWORD_FILE=<path>` is fine: it names where the secret is, it is not the secret).
+- Committed files are only `config/*.example.conf`. Real values go in gitignored `config/local/*.conf` or `~/.config/homeserver/*.conf`.
+- Passwords stay in `~/homeserver/appdata/*/*.env`, mode 600, created by `setup-secrets.sh`, exactly as now. A static test fails the build if a
+  committed config file contains a secret-looking key, and `drift.sh` keeps masking secret values in every report.
+
+### Precedence (later wins)
+
+1. `config/<file>.example.conf` in the checkout: the defaults, equal to today's hardcoded values.
+2. `~/.config/homeserver/<file>.conf`: this machine's settings, outside the checkout, survives re-cloning.
+3. `config/local/<file>.conf`: this checkout's settings (gitignored).
+4. The environment: `BACKUP_MOUNT=/x scripts/...`, exactly as the tests and today's knobs work.
+
+`scripts/config.sh` (phase 1) is the one tool for looking at it: `check` validates every file, `show` prints each effective value and which of the
+four it came from, `get KEY` prints one value for use in scripts.
+
+## 3. The files and their keys
+
+Names are the existing variable where one exists; **bold** = new (no behaviour behind it today). A blank default means "as today, nothing set".
+`phase` is when the setting starts to take effect (section 5).
+
+### `config/host.example.conf`: who this machine is
+
+| Key | Default | Today | Phase |
+| --- | --- | --- | --- |
+| `HOST_ADDRESS` | *(empty = detect)* | `bootstrap.sh --address`, else the first private LAN address | 1 |
+| **`HOST_GPU`** | `auto` (`auto`, `none`, `intel`, `amd`) | `bootstrap.sh` adds the GPU drop-in when `/dev/dri/renderD128` exists | 2 |
+| **`HOST_HOSTNAME`** | *(empty = do not check)* | not managed | 1 (checked, never changed) |
+| `HOMESERVER` | *(empty)* | `user@ip` that `deploy.sh` and `drift.sh` use, from the Mac | 1 |
+
+### `config/storage.example.conf`: where things are and how much room they need
+
+| Key | Default | Phase |
+| --- | --- | --- |
+| `BACKUP_DATA_ROOT` | `$HOME/homeserver` | 1 for scripts; **units: see section 7, question 1** |
+| **`LAB_ROOT`** | `$HOME/homelab` | same |
+| `BACKUP_MOUNT` | `/mnt/backup` | 1 |
+| `BACKUP_STATE` / `BACKUP_DUMPS` / `BACKUP_HOST_DIR` | `$HOME/homelab/backup` / `$HOME/backup-dumps` / `$HOME/backup-host` | 1 |
+| `BACKUP_PROM_DIR` | `$HOME/homelab/monitoring/textfile` | 1 |
+| `PREFLIGHT_MIN_FREE_GB` / `PREFLIGHT_MAX_UNUSED_MB` | `20` / `1024` | 1 |
+| `PREFLIGHT_FSTAB` | `/etc/fstab` | 1 |
+
+### `config/services.example.conf`: what runs, with what limits
+
+| Key | Default | Phase |
+| --- | --- | --- |
+| **`SERVICES_ENABLED`** | `jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy` (exactly the list `bootstrap.sh` starts) | 2 |
+| **`SERVICES_OPTIONAL`** | *(empty)*; replaces the untracked `optional/enabled` file | 2 |
+| **`SVC_<NAME>_MEMORY_MAX`** | `SVC_LOKI_MEMORY_MAX=1g`, `SVC_ALLOY_MEMORY_MAX=384m`, every other empty (no limit, as now) | 2 |
+| **`SVC_<NAME>_CPU_QUOTA`** | empty | 2 |
+| **`UPDATE_UNITS`** | `jellyfin` (the units with `AutoUpdate=registry`) | 2 |
+| **`UPDATE_SCHEDULE`** / **`UPDATE_RANDOM_DELAY`** | `Sun *-*-* 04:00:00` / `30min` | 3 |
+
+Container images stay pinned in the quadlet files, **not** in config: a pin is reviewed in git, and a test asserts none is `:latest`.
+
+### `config/network.example.conf`: who can reach what
+
+| Key | Default | Phase |
+| --- | --- | --- |
+| **`PORT_<NAME>`** | `PORT_JELLYFIN=8096`, `PORT_IMMICH=2283`, `PORT_NEXTCLOUD=8081`, `PORT_GRAFANA=3000`, `PORT_LOKI=3100`, `PORT_ALLOY=12345` | 2 |
+| **`EXPOSE_<NAME>`** | `lan` for Jellyfin, Immich, Nextcloud, Grafana; `localhost` for Loki and Alloy (`lan`, `localhost`, `tailscale`) | 3 |
+
+Prometheus and node-exporter use host networking and listen where their `Exec=` line says; they join `EXPOSE_*` in phase 3 through their listen
+address.
+
+### `config/monitoring.example.conf`
+
+| Key | Default | Phase |
+| --- | --- | --- |
+| **`PROM_RETENTION`** | `30d` | 3 |
+| **`LOKI_RETENTION`** | `720h` | 3 |
+| **`SCRAPE_INTERVAL`** | `15s` | 3 |
+| **`GPU_METRICS`** | `auto` | 3 |
+
+### `config/backup.example.conf`
+
+| Key | Default | Phase |
+| --- | --- | --- |
+| **`RETAIN_DAILY`** / **`RETAIN_WEEKLY`** / **`RETAIN_MONTHLY`** | `7` / `4` / `12` | 1 (read by `backup.sh`) |
+| **`BACKUP_SCHEDULE`** / **`BACKUP_RANDOM_DELAY`** | `*-*-* 03:30:00` / `10min` | 3 |
+| **`VERIFY_SCHEDULE`** | `Sun *-*-* 05:30:00` | 3 |
+| `VERIFY_SAMPLE` / `VERIFY_SUBSET` | `20` / *(unset)* | 1 |
+| `BACKUP_PAUSE_AT` / `BACKUP_RESUME_AT` / `BACKUP_GUARD_INTERVAL` | `88` / `80` / `10` (the heat guard) | 1 |
+| `RESTIC_PASSWORD_FILE` | `$HOME/homeserver/appdata/backup/restic-password` (a path, not a secret) | 1 |
+
+## 4. Where the code goes
+
+```text
+config/                     NEW   *.example.conf (committed: defaults and schema); local/ is gitignored
+lib/config.sh               NEW   the loader and validator; no other code in lib/ yet
+scripts/config.sh           NEW   check | show | get KEY
+scripts/, quadlet/, backup/, monitoring/, host/, systemd-user/, env/, docs/, tests/   unchanged names and places
+```
+
+**Installed copies need the loader too.** `backup.sh`, `verify.sh` and `gpu-metrics.sh` run from `~/homelab/...` (copied there by
+`setup-backup.sh` and the monitoring steps), not from the checkout. `lib/config.sh` is installed to `~/homelab/lib/config.sh` next to them, and the
+chosen settings are read from `~/.config/homeserver/` (rule 2 above), which is outside the checkout and therefore always present. A script that
+cannot find the loader falls back to its built-in defaults, so a half-installed machine behaves as it does today.
+
+## 5. Phases
+
+Each phase is its own pull request, small enough to review, with the existing 300-test suite as the safety net.
+
+### Phase 1: the model, with no change in behaviour
+
+- `lib/config.sh`, `scripts/config.sh`, `config/*.example.conf` with the defaults above, `.gitignore` for `config/local/`.
+- The scripts read their settings through the loader instead of their private `${VAR:-default}` lines (`backup/*.sh`, `preflight.sh`,
+  `setup-backup.sh`, `gpu-metrics.sh`, `bootstrap.sh`, `deploy.sh`, `drift.sh`). With no config files present, every script behaves as before.
+- `backup.sh` reads `RETAIN_*` (the only new knob with behaviour in this phase).
+- **Done when:** the whole suite passes unchanged; new tests cover the loader (below); a golden test proves each default equals the value it replaced;
+  `scripts/config.sh check` runs in CI.
+
+### Phase 2: configuration reaches the units
+
+- `bootstrap.sh` renders **drop-ins** from the config into `~/.config/containers/systemd/<unit>.container.d/50-config.conf`: published ports,
+  memory and CPU limits, and which services are enabled and started. The tracked `quadlet/*.container` files remain the plain defaults; the drop-ins
+  only override. This is the same mechanism `bootstrap.sh` already uses for the Jellyfin address and GPU.
+- `optional/enabled` becomes `SERVICES_OPTIONAL`.
+- `drift.sh` learns that the expected state is *the tracked file plus the rendered drop-in*.
+- **Done when:** with default config the rendered drop-ins are empty or absent and `drift.sh` is unchanged; a changed setting produces exactly
+  the expected drop-in and nothing else (tests); a fresh VM built with a non-default config comes up and passes `check.sh`.
+
+### Phase 3: policy
+
+- Backup, verify and update **schedules** and **retention** as generated timer drop-ins; monitoring retention and scrape interval written into the
+  Prometheus and Loki settings; network exposure (`EXPOSE_*`) including binding to the Tailscale address.
+- **Done when:** each policy change is visible in `drift.sh`, takes effect after one `bootstrap.sh` run, and is covered by a test and one VM run.
+
+### Phase 4 (optional, later): the directory renames in section 8
+
+## 6. How it is tested
+
+- **Loader unit tests (run on macOS Bash 3.2 and on Linux):** every valid form; blank lines and comments; CRLF line endings and a UTF-8 BOM
+  (rejected with a clear message); duplicate keys (last wins, and `check` warns); unknown key; wrong type for each type; a secret-looking key
+  refused and `_FILE` accepted; **injection attempts** (`$(touch x)`, backticks, `;`, `&&`, `$VAR`, a quote that closes early, a very long line)
+  must be rejected without creating the file or running anything; precedence of all four layers; the `~/` and `$HOME/` rule; nothing assigned
+  when any line of a file is invalid.
+- **Golden defaults:** a test for each moved default asserts the example file's value equals what the script used before (and that the literal
+  is gone from the script).
+- **Static:** every key a script reads exists in an example file and every example key is read somewhere or marked `reserved`; no committed config
+  file holds a secret-looking key; `lib/config.sh` passes `shellcheck` and `bash -n` under 3.2 rules (no `declare -A`, `mapfile`, `${var,,}`).
+- **VM:** each phase ends with a real run on a fresh VM (the same build, check and reboot sequence as for the preflight work).
+
+## 7. Open questions (with the proposed answer)
+
+1. **Relocating `~/homeserver` or `~/homelab`.** The unit files mount `%h/homeserver/...` and a drop-in can only *add* a `Volume=`, not change
+   one. Until quadlets are rendered from templates, `BACKUP_DATA_ROOT` and `LAB_ROOT` are honoured by the scripts but the units still use the
+   defaults, and `check` warns if they differ. *Proposed:* declare them fixed for now; revisit in phase 4 together with the renames, and meanwhile a
+   symlink covers the "my data is on another drive" case (`preflight.sh` already checks such links).
+2. **Applying a change.** *Proposed:* re-running `scripts/bootstrap.sh` is the one way (it is already safe to repeat); it prints which units
+   it changed and which need a restart, and `drift.sh` stays the check that the machine matches.
+3. **A bad value in the middle of a re-run.** *Proposed:* `bootstrap.sh` validates all config first (like the storage check) and stops before
+   changing anything.
+4. **Per-machine vs per-checkout settings.** Both exist (rules 2 and 3) because the repo is cloned on the Mac too, for `deploy.sh`.
+   *Proposed:* keep both; `config.sh show` makes the source obvious.
+
+## 8. What the original spec asked for, and where it lands
+
+| Spec | Here |
+| --- | --- |
+| Central configuration model: host identity, storage locations, enabled services, resource limits, network exposure, backup policy, monitoring policy | Section 3: `host`, `storage`, `services` (enabled services and limits), `network`, `monitoring`, `backup` |
+| `config/{host,storage,network,services,monitoring}.yaml` | `.conf`, same names, plus `backup` (the spec lists backup policy but gives it no file). Not YAML, for the reason in section 2 |
+| Secrets outside ordinary config files and Git | Section 2: refused by name, only examples committed, passwords stay in `env/` and `appdata/*.env` |
+| Evolve the current repository, no large reorganisation | Section 4: two additions (`config/`, `lib/`), everything else keeps its place |
+| `bootstrap/`, `deploy/`, `quadlets/`, `scripts/`, `docs/`, `tests/` | `docs/` and `tests/` exist. Bootstrap and deploy are `scripts/bootstrap.sh` and `scripts/deploy.sh`; `quadlet/` is the quadlets. Renaming them touches the wiki, `drift.sh`, the tests and the docs, so it is a separate mechanical phase 4, only if wanted |
+| Make the bootstrap an actual platform installer | Phases 1 to 3: it validates the configuration, checks the storage (done: `preflight.sh`), renders it into the units and verifies the result |
