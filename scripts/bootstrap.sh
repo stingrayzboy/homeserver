@@ -67,6 +67,8 @@ fi
 if [ -e /dev/dri/renderD128 ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
   echo "  NOTE: you are not in the 'render' group, so Jellyfin cannot use the GPU yet. Run:  sudo usermod -aG render,video $(id -un)   then reboot (once, at the end)."
 fi
+# the weekly auto-update schedule (Sunday 04:00 instead of daily); the timer itself is switched on when the services start, below
+T="$HOME/.config/systemd/user/podman-auto-update.timer.d"; mkdir -p "$T"; cp systemd-user/podman-auto-update.timer.d/schedule.conf "$T/"
 echo "  done"
 
 say "5/6 Passwords"
@@ -84,10 +86,11 @@ if [ "$start" = 1 ]; then
   imgs=$(grep -h '^Image=' "$U"/*.container | sed 's/^Image=//' | sort -u); n=$(echo "$imgs" | wc -l); i=0
   for img in $imgs; do i=$((i+1)); echo "  [$i/$n] downloading ${img%%@*}"; podman pull -q "$img" >/dev/null || { echo "  FAILED to download $img: check your internet connection and run this script again." >&2; exit 1; }; done
   systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy
+  systemctl --user enable --now podman-auto-update.timer && echo "  Jellyfin will update itself weekly (Sunday 04:00); the others stay on their pinned versions" || echo "  NOTE: could not switch on the weekly update timer: systemctl --user enable --now podman-auto-update.timer"
   echo "  started. Waiting for them to become healthy (up to 5 minutes)..."
   for _ in $(seq 1 30); do [ "$(podman ps --format '{{.Status}}' | grep -c '(healthy)')" -ge 11 ] && break; sleep 10; done
   scripts/check.sh || true
 else
-  echo; echo "Next: systemctl --user daemon-reload && systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy"
+  echo; echo "Next: systemctl --user daemon-reload && systemctl --user start jellyfin immich-server immich-machine-learning nextcloud prometheus grafana loki alloy && systemctl --user enable --now podman-auto-update.timer"
   echo "Then: scripts/check.sh"
 fi
