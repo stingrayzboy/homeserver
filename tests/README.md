@@ -46,7 +46,7 @@ read the repository itself still run. GitHub Actions runs the full suite on ever
   `systemd`. Those paths are tested up to the point where the script asks the system to act.
 * `bootstrap.sh --start` (pulling images and starting services) and the live-mode linger check only run on a real server.
 * The Kodi X server, audio and remote behaviour are hardware checks: see `docs/KODI_HARDWARE_CHECKS.md`.
-* There is no line-coverage measurement yet (kcov is not packaged for Ubuntu 24.04 and building it was set aside). The table above is the coverage statement.
+* Line coverage is approximate. `bash tests/run.sh --coverage` (or `--coverage-lines` to list the lines that never ran) makes every script under test write the lines it runs to a trace file (Bash's own `set -x`, switched on through `BASH_ENV` by `tests/cov-init.sh`), then `tests/coverage.sh` prints a per-script table. Nothing is installed. It is not kcov: a line counts as code unless it is blank, a comment, a bare `then/fi/done/}`, a case label, a function header, a continuation line or a here-document body, so treat the percentages as a guide to the gaps. While measuring, `sh` is bash (the Kodi scripts are dash, which cannot write a trace); the static tests still check them as POSIX sh. The biggest gaps are paths that need a real disk (`setup-backup.sh` formatting) and the unit-file comparison in `drift.sh`; `install-grafana-provisioning.sh` has no test yet.
 
 ## Adding a test
 

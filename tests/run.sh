@@ -3,10 +3,16 @@
 #   tests/run.sh                 everything
 #   tests/run.sh secrets backup  only tests/secrets.test.sh and tests/backup.test.sh
 #   tests/run.sh -v ...          also print each test's output (default: only for failures)
+#   tests/run.sh --coverage ...  also trace the scripts under test and print an approximate per-script line coverage (see tests/coverage.sh)
 # Plain Bash, no packages. Most tests need Linux (the scripts use GNU tools and systemd); on another system those tests say SKIP.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; verbose=0
-[ "${1:-}" = "-v" ] && { verbose=1; shift; }
+cov=0; covlines=""
+while [ $# -gt 0 ]; do case "$1" in -v) verbose=1; shift;; --coverage) cov=1; shift;; --coverage-lines) cov=1; covlines="--lines"; shift;; *) break;; esac; done
+if [ "$cov" = 1 ]; then HS_COV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hs-cov.XXXXXX")"; export HS_COV_DIR BASH_ENV="$here/cov-init.sh"
+  # The Kodi scripts are /bin/sh (dash), which cannot write a trace file; while measuring, "sh" means bash (they are checked as POSIX sh by shellcheck in the static tests).
+  mkdir -p "$HS_COV_DIR/shim"; printf '#!/bin/bash\nexec /bin/bash "$@"\n' > "$HS_COV_DIR/shim/sh"; chmod +x "$HS_COV_DIR/shim/sh"; PATH="$HS_COV_DIR/shim:$PATH"; export PATH
+fi
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$here/$n.test.sh"); done; else files=("$here"/*.test.sh); fi
 tp=0; tf=0; ts=0; bad=()
 for f in "${files[@]}"; do
@@ -19,4 +25,8 @@ for f in "${files[@]}"; do
   set -- $res; tp=$((tp+$2)); tf=$((tf+$3)); ts=$((ts+$4)); [ "$3" = 0 ] || bad+=("$(basename "$f" .test.sh)")
 done
 echo; echo "passed $tp, failed $tf, skipped $ts"
+if [ "$cov" = 1 ]; then
+  unset BASH_ENV; echo; echo "== line coverage (approximate; traces in $HS_COV_DIR)"
+  bash "$here/coverage.sh" "$HS_COV_DIR" $covlines || true
+fi
 [ "$tf" = 0 ] || { echo "failing files: ${bad[*]}"; exit 1; }
