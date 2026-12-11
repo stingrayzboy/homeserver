@@ -11,7 +11,7 @@ world() {
     *"ps -q"*) i=0; while [ "$i" -lt "$T_RUNNING" ]; do echo "abc$i"; i=$((i+1)); done ;;
   esac'
   local kv; for kv in "$@"; do export "CODE_${kv%%=*}=${kv#*=}"; done
-  stub curl 'url="${@: -1}"; port=${url#http://127.0.0.1:}; port=${port%%/*}; v="CODE_$port"; echo "${!v:-200}"'
+  stub curl 'url="${@: -1}"; port=${url#http://*:}; port=${port%%/*}; v="CODE_$port"; echo "${!v:-200}"'
   stub hostname 'echo "192.168.1.50 10.88.0.1"'
 }
 
@@ -77,5 +77,12 @@ test_the_web_pages_are_asked_on_the_ports_in_the_settings() {
 }
 test_a_page_that_does_not_answer_on_the_new_port_fails() {
   usercfg network 'PORT_NEXTCLOUD=8443'; world 13 11 8443=502; run bash "$C"; assert_rc 1; assert_out "Nextcloud   port 8443  NOT YET (502)"
+}
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- exposure (phase 3) ----
+test_a_service_on_only_the_tailscale_address_is_asked_there() {
+  stub tailscale 'echo 100.64.0.7'; usercfg network 'EXPOSE_GRAFANA=tailscale' 'EXPOSE_IMMICH=localhost'; world 13 11; run bash "$C"; assert_rc 0
+  assert_called 'curl .*http://100.64.0.7:3000/api/health'; assert_called 'curl .*http://127.0.0.1:2283/api/server/ping'; assert_called 'curl .*http://127.0.0.1:8096/health'
 }
 run_tests "$@"

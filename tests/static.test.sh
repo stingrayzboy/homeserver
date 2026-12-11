@@ -229,7 +229,8 @@ test_every_setting_in_the_example_files_is_read_by_some_script() {
   local k unused=""
   for k in $(config_keys); do
     case "$k" in SVC_*) continue ;; esac     # the per-container limits are read by name in lib/render.sh: see the next test
-    code_files | xargs grep -lw -- "$k" >/dev/null 2>&1 || unused="$unused $k"; done
+    # a setting is read by a script, or named by a "# @SETTING" marker in a tracked config file that the renderer fills in
+    code_files | xargs grep -lw -- "$k" >/dev/null 2>&1 || grep -q "# @$k" monitoring/*.yml || unused="$unused $k"; done
   assert_eq "" "$unused" "settings that no script reads (remove them, or wire them up)"
 }
 test_every_container_has_a_memory_and_a_cpu_setting_and_nothing_else_has() {
@@ -281,5 +282,17 @@ test_every_port_setting_has_a_unit_and_check_sh_has_no_hardcoded_web_port() {
   grep -q '^PublishPort=2283:2283' quadlet/immich-server.container || _fail "immich"; grep -q '^PublishPort=8081:80' quadlet/nextcloud.container || _fail "nextcloud"; grep -q '^PublishPort=3000:3000' quadlet/grafana.container || _fail "grafana"
   if grep -nE '(8096|2283|8081|3000)' scripts/check.sh | grep -v '^[0-9]*:#' | grep -q .; then _fail "check.sh has a hardcoded web port"; fi
   if grep -nE '127\.0\.0\.1:3000' scripts/drift.sh | grep -q .; then _fail "drift.sh has a hardcoded Grafana port"; fi
+}
+test_every_setting_marker_in_a_tracked_file_names_a_real_setting() {
+  local m bad="" f
+  for f in monitoring/prometheus.yml monitoring/loki-config.yml; do for m in $(grep -o '# @[A-Z_]*' "$f" | sed 's/# @//'); do grep -q "^$m=" config/*.example.conf || bad="$bad $f:$m"; done; done
+  assert_eq "" "$bad" "markers without a setting"
+  [ "$(grep -c '# @' monitoring/prometheus.yml)" = 1 ] && [ "$(grep -c '# @' monitoring/loki-config.yml)" = 1 ] || _fail "expected exactly one marked line in each monitoring file"
+}
+test_every_exposure_setting_has_a_unit_that_publishes_a_port() {
+  local k u bad="" pairs="EXPOSE_JELLYFIN:jellyfin EXPOSE_IMMICH:immich-server EXPOSE_NEXTCLOUD:nextcloud EXPOSE_GRAFANA:grafana EXPOSE_LOKI:loki EXPOSE_ALLOY:alloy"
+  for k in $pairs; do u=${k#*:}; k=${k%%:*}; grep -q "^$k=" config/network.example.conf || bad="$bad $k"; grep -q '^PublishPort=' "quadlet/$u.container" || bad="$bad $u(publishes nothing)"; grep -q "$k" lib/render.sh || bad="$bad $k(render.sh)"; done
+  assert_eq "" "$bad" "exposure settings that are not wired through"
+  assert_eq "127.0.0.1" "$(sed -n 's/^PublishPort=\([0-9.]*\):3100:3100/\1/p' quadlet/loki.container)" "loki's own binding must match EXPOSE_LOKI's default (localhost)"
 }
 run_tests "$@"

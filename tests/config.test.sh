@@ -104,6 +104,7 @@ test_a_default_with_the_word_optional_may_still_be_set_to_empty() {
   mach 'LIM=lots'; ldk LIM; assert_rc 1; assert_err 'must be a size'
 }
 test_port()     { tcase port 8096 ok; tcase port 1 ok; tcase port 65535 ok; tcase port 0 bad; tcase port 65536 bad; tcase port 80x bad; tcase port -1 bad; tcase port 8.5 bad; }
+test_promdur()  { tcase promdur 15s ok; tcase promdur 30d ok; tcase promdur 720h ok; tcase promdur 1y ok; tcase promdur 10min bad; tcase promdur 30 bad; tcase promdur 0d bad; tcase promdur d bad; }
 test_cpus()     { tcase cpus 2 ok; tcase cpus 0.5 ok; tcase cpus 1.25 ok; tcase cpus 0 bad; tcase cpus 0.0 bad; tcase cpus -1 bad; tcase cpus 1.2.3 bad; tcase cpus abc bad; }
 test_hostname() { tcase hostname my-box.local ok; tcase hostname server1 ok; tcase hostname -x bad; tcase hostname a_b bad; tcase hostname x- bad; }
 test_target()   { tcase target me@192.168.1.5 ok; tcase target faraz@homeserver.lan ok; tcase target me bad; tcase target @x bad; tcase target 'a@b@c' bad; }
@@ -150,6 +151,20 @@ BACKUP_RESUME_AT=80
 BACKUP_GUARD_INTERVAL=10
 RESTIC_PASSWORD_FILE=@HOME@/homeserver/appdata/backup/restic-password
 HOST_GPU=auto
+EXPOSE_JELLYFIN=lan
+EXPOSE_IMMICH=lan
+EXPOSE_NEXTCLOUD=lan
+EXPOSE_GRAFANA=lan
+EXPOSE_LOKI=localhost
+EXPOSE_ALLOY=localhost
+PROM_RETENTION=30d
+LOKI_RETENTION=720h
+SCRAPE_INTERVAL=15s
+UPDATE_SCHEDULE=Sun *-*-* 04:00:00
+UPDATE_RANDOM_DELAY=30m
+BACKUP_SCHEDULE=*-*-* 03:30:00
+BACKUP_RANDOM_DELAY=10min
+VERIFY_SCHEDULE=Sun *-*-* 05:30:00
 PORT_JELLYFIN=8096
 PORT_IMMICH=2283
 PORT_NEXTCLOUD=8081
@@ -163,7 +178,7 @@ EOT
   # every other per-container limit is empty (the units have no limit), so the default settings make no drop-in
   local others; others=$(bash "$TOOL" show | awk '$1 ~ /^SVC_/ && $1 != "SVC_LOKI_MEMORY_MAX" && $1 != "SVC_ALLOY_MEMORY_MAX" && $2 !~ /^\(/ {print $1}')
   assert_eq "" "$others" "limits that default to something"
-  assert_eq 54 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
+  assert_eq 68 "$(bash "$TOOL" show | wc -l | tr -d ' ')" "the number of settings: add the new one to this table"
 }
 
 # ---- scripts/config.sh ----

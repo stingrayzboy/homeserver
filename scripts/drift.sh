@@ -7,7 +7,7 @@
 #   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
 #   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
-#      Drop-ins from settings  the server's own generated drop-ins (limits, auto-update) against the server's own settings
+#      Settings-made files     the server's own generated drop-ins and timer schedules, and the two monitoring files, against the server's own settings
 #   4. Secret files            exist, are private (mode 600) and no CHANGE_ME is left. Their contents are never read or printed
 #   5. SMART exporter unit     the root-level unit against host/system/smartctl-exporter.container (YOUR_DISK filled in), the disk named by
 #                              /dev/disk/by-id (not sda), and smartd running
@@ -45,9 +45,7 @@ else ok "all $(ls "$tmp/want" | wc -l | tr -d ' ') unit files match"; fi
 # ---- 2. files copied by hand --------------------------------------------------------------------------------------
 head1 "2. Files copied by hand"
 # repo path | path on the server (relative to the home folder) | optional (a machine without the hardware may not have it)
-manifest='monitoring/prometheus.yml|homelab/monitoring/prometheus/prometheus.yml|
-monitoring/loki-config.yml|homelab/monitoring/loki-config.yml|
-monitoring/alloy.alloy|homelab/monitoring/alloy.alloy|
+manifest='monitoring/alloy.alloy|homelab/monitoring/alloy.alloy|
 systemd-user/podman-auto-update.timer.d/schedule.conf|.config/systemd/user/podman-auto-update.timer.d/schedule.conf|
 monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/grafana-provisioning/datasources/datasources.yml|
 monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml|
@@ -96,9 +94,9 @@ for u in ~/.config/containers/systemd/*.container; do
   if [ "$(date -d "$st" +%s)" -lt "$(stat -c %Y "$u")" ]; then echo "BAD|$n started before its unit file changed: restart it"; continue; fi
   echo "OK|$n runs its pinned image, started after its unit last changed"
 done
-echo "HEAD|Drop-ins that carry your settings (memory and CPU limits, which units update themselves)"
+echo "HEAD|Files that carry your settings (drop-ins, timer schedules, the two monitoring files)"
 if [ -f "$rd/scripts/render-units.sh" ]; then
-  if out=$(bash "$rd/scripts/render-units.sh" check --units "$rd/quadlet" --dest ~/.config/containers/systemd 2>&1); then echo "OK|$out"
+  if out=$(bash "$rd/scripts/render-units.sh" check --units "$rd/quadlet" --dest ~/.config/containers/systemd --timers "$rd/systemd-user" --timers-dest ~/.config/systemd/user --monitoring "$rd/monitoring" --lab ~/homelab/monitoring 2>&1); then echo "OK|$out"
   else printf '%s\n' "$out" | while IFS= read -r l; do echo "BAD|$l"; done; fi
 else echo "SKIP|the renderer did not arrive on the server"; fi
 echo "HEAD|4. Secret files"
@@ -138,14 +136,15 @@ if systemctl list-unit-files cockpit.socket --no-pager 2>/dev/null | grep -q coc
 fi
 echo "HEAD|6. Grafana"
 gport=$(bash "$rd/scripts/config.sh" get PORT_GRAFANA 2>/dev/null)   # the server's own setting for Grafana's port
+ghost=127.0.0.1; if [ "$(bash "$rd/scripts/config.sh" get EXPOSE_GRAFANA 2>/dev/null)" = tailscale ]; then ghost=$(tailscale ip -4 2>/dev/null | head -1); [ -n "$ghost" ] || ghost=127.0.0.1; fi   # Tailscale-only Grafana is asked on that address; no address found: say so below
 if [ -z "$gport" ]; then echo "SKIP|cannot read PORT_GRAFANA from the server's settings"
-elif ! curl -fs -m5 "http://127.0.0.1:$gport/api/health" >/dev/null; then echo "SKIP|Grafana does not answer on 127.0.0.1:$gport"; else
-RD="$rd" GPORT="$gport" python3 - <<'PY'
+elif ! curl -fs -m5 "http://$ghost:$gport/api/health" >/dev/null; then echo "SKIP|Grafana does not answer on $ghost:$gport"; else
+RD="$rd" GPORT="$gport" GHOST="$ghost" python3 - <<'PY'
 import json,subprocess,os
 rd=os.environ["RD"]
 pw=[l.split("=",1)[1].strip() for l in open(os.path.expanduser("~/homeserver/appdata/grafana/grafana.env")) if l.startswith("GF_SECURITY_ADMIN_PASSWORD=")][0]
 def g(path):
-    r=subprocess.run(["curl","-K","-","-s","-m15","http://127.0.0.1:"+os.environ["GPORT"]+path],input='user = "admin:%s"\n'%pw,capture_output=True,text=True)
+    r=subprocess.run(["curl","-K","-","-s","-m15","http://"+os.environ["GHOST"]+":"+os.environ["GPORT"]+path],input='user = "admin:%s"\n'%pw,capture_output=True,text=True)
     return json.loads(r.stdout)
 def sig(d): return sorted((p.get("title",""),json.dumps([t.get("expr") for t in p.get("targets",[])]),json.dumps(p.get("gridPos"),sort_keys=True)) for p in d["panels"])
 for uid,f in (("hs-performance","performance"),("hs-logs","logs")):
@@ -184,7 +183,7 @@ if [ ! -x ~/homelab/backup/backup.sh ]; then echo "SKIP|no backup is set up here
 fi
 REMOTE
 # the renderer goes along (one tar stream), so the server can check its own drop-ins against its own settings
-tar -cf - lib config/*.example.conf quadlet scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
+tar -cf - lib config/*.example.conf quadlet systemd-user monitoring/prometheus.yml monitoring/loki-config.yml scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
   || echo "(could not send the renderer to the server: the drop-in check will say so)" >&2
 scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"
 ssh "$HOST" "bash $rdir/remote.sh $rdir; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }

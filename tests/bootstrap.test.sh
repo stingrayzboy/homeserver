@@ -260,4 +260,22 @@ test_an_optional_unit_keeps_its_own_limits_and_ports_whatever_the_settings_say()
   require_linux || return 0; setup; printf '[Container]\nImage=example/extra:1\nPodmanArgs=--memory=64m\nPublishPort=1234:1234\n' > "$FAKE/optional/extra.container"; usercfg services 'SERVICES_OPTIONAL="extra"'; boot; assert_rc 0
   assert_no_file "$(U)/extra.container.d"
 }
+usercfg() { local g="$1"; shift; mkdir -p "$HOME/.config/homeserver"; printf '%s\n' "$@" > "$HOME/.config/homeserver/$g.conf"; }
+
+# ---- schedules, exposure and monitoring (phase 3) ----
+test_the_monitoring_files_hold_the_settings_and_the_default_files_are_the_tracked_ones() {
+  require_linux || return 0; setup; boot; assert_rc 0; local L="$HOME/homelab/monitoring"
+  assert_eq "$(sum_of "$REPO/monitoring/prometheus.yml")" "$(sum_of "$L/prometheus/prometheus.yml")" "prometheus.yml with the defaults"; assert_eq "$(sum_of "$REPO/monitoring/loki-config.yml")" "$(sum_of "$L/loki-config.yml")" "loki-config.yml with the defaults"
+  usercfg monitoring 'SCRAPE_INTERVAL=30s' 'LOKI_RETENTION=360h' 'PROM_RETENTION=15d'; boot; assert_rc 0
+  assert_file_has "$L/prometheus/prometheus.yml" "scrape_interval: 30s"; assert_file_has "$L/loki-config.yml" "retention_period: 360h"; assert_file_has "$(U)/prometheus.container.d/50-config.conf" "--storage.tsdb.retention.time=15d"
+}
+test_the_update_schedule_becomes_a_timer_drop_in_that_sorts_after_the_tracked_one() {
+  require_linux || return 0; setup; boot; assert_eq "schedule.conf " "$(ls "$HOME/.config/systemd/user/podman-auto-update.timer.d" | tr '\n' ' ')"
+  usercfg services 'UPDATE_SCHEDULE="Mon *-*-* 05:00:00"'; boot; assert_rc 0; assert_out "To apply the new schedule(s): systemctl --user daemon-reload && systemctl --user restart podman-auto-update.timer"
+  assert_eq "schedule.conf zz-config.conf " "$(ls "$HOME/.config/systemd/user/podman-auto-update.timer.d" | sort | tr '\n' ' ')"
+}
+test_a_setting_that_cannot_be_met_stops_bootstrap_before_anything_is_changed() {
+  require_linux || return 0; setup; usercfg network 'EXPOSE_GRAFANA=tailscale'; boot; assert_rc 1; assert_err "EXPOSE_GRAFANA=tailscale, but this machine has no Tailscale address"
+  assert_no_file "$HOME/homeserver"; assert_no_file "$HOME/homelab"; assert_no_file "$(U)"
+}
 run_tests "$@"
