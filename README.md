@@ -102,6 +102,17 @@ sudo systemctl restart smbd
 
 Mac: Finder, Go, Connect to Server, `smb://<server-ip>`. Windows: `\\<server-ip>`.
 
+## ⚙️ Settings
+
+The numbers the scripts use (where the backup drive is mounted, how many snapshots to keep, how much free space the install needs, the server's address) are **settings**, each with a default equal to what the scripts always did, so you change nothing unless you want to.
+
+```bash
+scripts/config.sh show      # every setting, its value, and where the value came from
+scripts/config.sh check     # find a typo or a wrong value: names the file and the line
+```
+
+To change one, put a line in `~/.config/homeserver/<file>.conf` (this machine) or `config/local/<file>.conf` (this checkout, not committed), for example `RETAIN_DAILY=14` in `backup.conf`; or set the variable for one run (`RETAIN_DAILY=14 backup/backup.sh`). The allowed settings and their defaults are in `config/*.example.conf`. A file is read, never run, and a mistake stops the script before it changes anything. **Passwords never go in these files**: names that look like secrets are refused. Design and roadmap: [`docs/PLATFORM_PLAN.md`](docs/PLATFORM_PLAN.md).
+
 ## ➕ Extras (all optional, each a short copy-paste block)
 
 On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console ([Cockpit](https://cockpit-project.org): graphs, logs, updates, terminal and containers in your browser)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.
