@@ -80,6 +80,22 @@ _lc_network_users() {
   return 0
 }
 
+# _lc_other_spellings IMG: local images of IMG's repository that are the same image under another name: the plain tag, or a digest-only reference.
+# A digest-only one is left alone while any installed unit (not of this removal) uses the repository at all, since it may be that unit's.
+_lc_other_spellings() {
+  local base="${1%%@*}" repo="${1%%[:@]*}" tag="" r t dg f img keep=0
+  case "${base##*/}" in *:*) tag="${base##*:}" ;; esac
+  for f in "$HS_LC_UNITDIR"/*.container; do [ -f "$f" ] || continue
+    case " $LC_UNITS " in *" $(basename "$f" .container) "*) continue ;; esac
+    img="$(sed -n 's/^Image=//p' "$f" | head -1)"; [ "${img%%[:@]*}" = "$repo" ] && keep=1
+  done
+  podman images --digests --format '{{.Repository}} {{.Tag}} {{.Digest}}' 2>/dev/null | while read -r r t dg; do
+    [ "$r" = "$repo" ] || continue
+    if [ "$t" = "$tag" ] && [ "$t" != "<none>" ]; then echo "$r:$t"
+    elif [ "$t" = "<none>" ] && [ "$keep" = 0 ] && [ -n "$dg" ] && [ "$dg" != "<none>" ]; then echo "$r@$dg"; fi
+  done
+}
+
 # dangling image ids whose recorded digests belong to REPO (older versions left behind when an image was updated)
 _lc_dangling_for() {
   local repo="$1" id d
@@ -129,7 +145,8 @@ hs_lc_remove() {
   for n in $LC_NETS; do
     name="${n%%|*}"; f="${n#*|}"; [ -f "$HS_LC_UNITDIR/$f.network" ] || continue
     users="$(_lc_network_users "$f")"; users="$(for x in $users; do case " $LC_UNITS " in *" $x "*) ;; *) printf '%s ' "$x" ;; esac; done)"; users="${users% }"
-    if [ -z "$users" ]; then _lc_act "$dry" "remove the network file $f.network" rm -f "$HS_LC_UNITDIR/$f.network"; else _lc_say "kept the network file $f.network (used by $users)"; fi
+    # the network's service stays "active (exited)" after its network is gone, and systemd would then never recreate it when the module comes back
+    if [ -z "$users" ]; then [ "$dry" = 1 ] || { _lc_have systemctl && systemctl --user stop "$f-network.service" >/dev/null 2>&1 || true; }; _lc_act "$dry" "remove the network file $f.network" rm -f "$HS_LC_UNITDIR/$f.network"; else _lc_say "kept the network file $f.network (used by $users)"; fi
   done
   [ "$dry" = 1 ] || { _lc_have systemctl && systemctl --user daemon-reload >/dev/null 2>&1 || true; _lc_have systemctl && for u in $LC_UNITS; do systemctl --user reset-failed "$u.service" >/dev/null 2>&1 || true; done; }
   # 5. images, and the old layers left behind
@@ -139,6 +156,8 @@ hs_lc_remove() {
       if [ -n "$users" ]; then _lc_say "kept the image $img (also used by $users)"; continue; fi
       if [ "$dry" = 1 ]; then _lc_say "would: remove the image $img and any older layers of it"; continue; fi
       if podman image exists "$img" 2>/dev/null; then podman image rm "$img" >/dev/null 2>&1 && _lc_say "removed the image $img" || { _lc_say "kept the image $img (still in use by something else)"; }; fi
+      # Podman keeps "repository:tag" and "repository@digest" as two images; the last module to go takes both
+      for p in $(_lc_other_spellings "$img"); do podman image rm "$p" >/dev/null 2>&1 && _lc_say "removed the image $p (the same image under another name)"; done
       for p in $(_lc_dangling_for "${img%%[:@]*}"); do podman image rm "$p" >/dev/null 2>&1 && _lc_say "removed an older version of it ($p)"; done
     done
     # 6. podman networks
