@@ -314,4 +314,31 @@ test_the_install_scripts_that_run_on_the_mac_still_use_nothing_newer_than_bash_3
   done
   assert_eq "" "$bad" "Bash 4 only constructs in"
 }
+test_every_folder_a_modules_units_mount_is_accounted_for_in_its_manifest() {
+  # so that removing a module can never leave a folder of it behind unnoticed: each mounted home folder is data, configuration, or the parent of data
+  local d id u v ok bad="" w p
+  for d in modules/*/; do
+    id=$(basename "$d"); grep -q '^KIND=container' "modules/$id/module.conf" || continue
+    for u in $(bash -c '. lib/config.sh; hs_config_load services; . lib/render.sh; . lib/modules.sh; hs_mod_units quadlet "$1"' _ "$id"); do
+      for v in $(sed -n 's/^Volume=%h\/\([^:]*\):.*/\1/p' "quadlet/$u.container"); do
+        [ "$v" = "homelab/monitoring/textfile" ] && continue            # the shared metrics folder belongs to no module
+        ok=0
+        for w in $(sed -n 's/^DATA_PATHS="\(.*\)".*/\1/p;s/^CONFIG_PATHS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do
+          case "$v" in "$w"|"$w"/*) ok=1 ;; esac; case "$w" in "$v"/*) ok=1 ;; esac
+        done
+        [ "$ok" = 1 ] || bad="$bad $id:$u:$v"
+      done
+    done
+  done
+  assert_eq "" "$bad" "folders a unit mounts that its module's DATA_PATHS or CONFIG_PATHS do not name (removal would leave them behind)"
+}
+test_the_paths_a_manifest_may_delete_are_all_inside_the_projects_folders() {
+  local d id rel bad=""
+  for d in modules/*/; do id=$(basename "$d")
+    for rel in $(sed -n 's/^DATA_PATHS="\(.*\)".*/\1/p;s/^CONFIG_PATHS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do
+      case "$rel" in homeserver/?*|homelab/?*) ;; *) bad="$bad $id:$rel" ;; esac; case "$rel" in *..*|/*) bad="$bad $id:$rel" ;; esac
+    done
+  done
+  assert_eq "" "$bad" "manifest paths outside ~/homeserver and ~/homelab"
+}
 run_tests "$@"

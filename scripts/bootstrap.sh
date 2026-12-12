@@ -22,7 +22,8 @@ cd "$(dirname "$0")/.."
 . lib/config.sh && hs_config_load host storage backup services network monitoring || exit 1
 . lib/render.sh
 . lib/modules.sh
-hs_services_validate quadlet || exit 1      # a service name that does not exist, or none at all: stop before anything is changed
+hs_services_validate quadlet || exit 1      # a service name that does not exist: stop before anything is changed
+hs_services_require || exit 1               # and at least one must be chosen
 hs_optional_validate . || exit 1
 scripts/render-units.sh validate || exit 1   # a setting that cannot be met (for example Tailscale with no Tailscale address): stop now, before anything is changed
 opt_units=$(hs_optional_units . | tr '\n' ' ')   # SERVICES_OPTIONAL and the older optional/enabled file

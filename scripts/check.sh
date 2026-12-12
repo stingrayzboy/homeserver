@@ -8,6 +8,7 @@ bad=0
 . "$(dirname "$0")/../lib/render.sh"
 q="$(cd "$(dirname "$0")/.." && pwd)/quadlet"
 hs_services_validate "$q" || exit 1
+if [ -z "$SERVICES_ENABLED" ]; then echo "No service is chosen on this server, so there is nothing to check. (scripts/module.sh status shows what is installed)"; exit 0; fi
 set -- $(hs_services_expected "$q"); want_n=$1; want_h=$2
 nohc=""; for u in $(hs_services_closure "$q" "$SERVICES_ENABLED"); do grep -q '^HealthCmd=' "$q/$u.container" || nohc="$nohc $u"; done
 nohc_txt=""; case "$(echo $nohc | wc -w | tr -d ' ')" in 0) ;; 1) nohc_txt=": $(echo $nohc) has no healthcheck" ;; 2) nohc_txt=": $(echo $nohc | sed 's/ / and /') have no healthcheck" ;; *) nohc_txt=": $(echo $nohc | sed 's/ /, /g') have no healthcheck" ;; esac

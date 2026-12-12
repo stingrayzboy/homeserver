@@ -8,7 +8,7 @@ setup() {
   : > "$SB/remote.sums"; : > "$SB/remote.out"
   stub ssh 'cat > /dev/null 2>&1 || true   # drain the tar stream drift sends
   case "$*" in
-    *"config.sh"*"get SERVICES_ENABLED"*) [ -z "$SRV_ENABLED" ] || echo "$SRV_ENABLED" ;;
+    *"config.sh"*"get SERVICES_ENABLED"*) [ -n "$SRV_ENABLED" ] || exit 1; echo "$SRV_ENABLED" ;;
     *sha256sum*) cat "$SB/remote.sums" ;;
     *"mktemp -d"*) echo /tmp/rdir ;;
     *remote.sh*) cat "$SB/remote.out" ;;

@@ -4,13 +4,14 @@
 #
 # A manifest is flat KEY=value, read line by line against a strict pattern and never sourced (like the settings). @HOME@ in a value stands for the home folder.
 # Keys: TITLE SUMMARY KIND(container|system) ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS
+#       DATA_PATHS CONFIG_PATHS (relative to the home folder: data is kept unless the person asks to delete it, config copies always go) SHARED_WITH
 #       DETECT_FILES DETECT_MARKER("file|text") DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS
 # After hs_mod_read ID each key is a variable MOD_<KEY>. Works in the Bash 3.2 that macOS ships (drift.sh uses it there).
 
 HS_MOD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_MODULES_DIR:=$HS_MOD_LIB_DIR/../modules}"
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"
-_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS "
+_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DATA_PATHS CONFIG_PATHS SHARED_WITH DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS "
 _HS_MOD_LINE_RE='^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"[[:space:]]*(#.*)?$|^([A-Z][A-Z0-9_]*)=([A-Za-z0-9._/:@%+,=~-]*)[[:space:]]*(#.*)?$'
 
 # hs_mod_ids: the module ids, in display order (ORDER, then name)
