@@ -133,6 +133,30 @@ test_a_checklist_on_a_real_terminal_goes_back_and_quits_with_one_key_and_explain
   PT "tui_init; tui_checklist 'What?' $ITEMS; echo \"nav=\$TUI_NAV\"" --keys 'up and down=>q'; assert_out "nav=quit"
   PT "tui_init; tui_checklist 'What?' $ITEMS; echo \"sel=\$TUI_SELECTED\"" --keys 'up and down=>\x1b[B' --keys 'Immich\.=>\n'; assert_out "Immich."; assert_out "sel=media"
 }
+test_a_checklist_with_long_texts_in_a_narrow_window_redraws_in_place_and_leaves_nothing_behind() {
+  # found by the owner on a real terminal: the help line was longer than the window, wrapped onto a second row, the cursor was moved up one row too few
+  # and a copy of the title was left behind on every key press
+  local long="The first label is deliberately very long so it cannot fit in a window this narrow at all" help="A deliberately long explanation: it goes on for much more than one row of a narrow window, so it has to be wrapped into rows of its own or cut."
+  PT "tui_init; tui_checklist 'What should your server do for you?' \"a|$long|$help|1\" \"b|Short|Short help.|0\" \"c|Another quite long label that runs well past the right edge|$help $help|0\"; echo \"sel=\$TUI_SELECTED\"" --size 60x30 --keys 'up and down=>\x1b[B' --keys 'What should=>\x1b[B' --keys 'What should=>\x1b[A' --keys 'What should=>\n'
+  assert_rc 0; assert_out "sel=a"
+  cp "$SB/out.txt" "$SB/raw.txt"
+  run python3 -I - "$SB/raw.txt" <<'PY'
+import re, sys
+d = open(sys.argv[1], 'rb').read().decode('utf-8', 'replace')
+ups = [int(x) for x in re.findall(r'\x1b\[(\d+)A', d)]
+chunks = re.split(r'\x1b\[\d+A', d)
+bad = []
+for i, u in enumerate(ups):
+    rows = chunks[i].count('\n')
+    if rows != u: bad.append("frame %d printed %d rows but the cursor moves up %d" % (i, rows, u))
+plain = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', d)
+wide = [l for l in plain.replace('\r', '').split('\n') if len(l) > 59]
+if wide: bad.append("lines wider than the window: %d (longest %d)" % (len(wide), max(len(l) for l in wide)))
+if len(ups) < 3: bad.append("fewer redraws than key presses: %d" % len(ups))
+print("OK" if not bad else "PROBLEMS: " + "; ".join(bad))
+PY
+  assert_out "OK"
+}
 test_ctrl_c_leaves_the_terminal_tidy_and_says_nothing_was_changed() {
   PT "tui_init; tui_guard; tui_checklist 'What?' $ITEMS; echo not-reached" --keys 'up and down=>\x03'
   assert_rc 130; assert_out "Nothing was changed"; assert_not_out "not-reached"; assert_out $'\033[?25h'
