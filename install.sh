@@ -11,7 +11,7 @@
 # It needs only what a fresh Ubuntu Server has (bash, tar, and wget or curl). It asks for sudo only when a step needs it, and says why first.
 set -euo pipefail
 # the release this copy of the installer belongs to (written when the release is made)
-RELEASE_VERSION="0.1.0"
+RELEASE_VERSION="2.0"
 REL="${HS_VERSION:-$RELEASE_VERSION}"; DEST="${HS_DEST:-$HOME/homeserver-config}"; WIZARD=1; EXPECT="${HS_SHA256:-}"
 BASE="${HS_BASE_URL:-https://github.com/stingrayzboy/homeserver/releases/download/v$REL}"
 while [ $# -gt 0 ]; do
