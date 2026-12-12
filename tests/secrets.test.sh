@@ -5,6 +5,13 @@ S="$REPO/scripts/setup-secrets.sh"
 val() { grep "^$2=" "$1" | head -1 | cut -d= -f2-; }
 gen() { run bash "$S" --generate --templates "$REPO/env" --target "$SB/t" "$@"; }
 
+test_the_wizard_has_the_database_passwords_generated_without_asking_or_showing_them() {
+  run_pty --expect "admin password.*> =>adminpass-Horse.9battery" --expect "again.*> =>adminpass-Horse.9battery" --expect "Enter for.*> =>" -- env HS_INTERNAL_PASSWORDS=generated bash "$S" --templates "$REPO/env" --target "$SB/t" --only immich,nextcloud
+  assert_rc 0; assert_not_out "(photos) database password"; assert_not_out "Nextcloud database password
+  >"; assert_out "(generated, never shown)"
+  local pg; pg="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$SB/t/immich/postgres.env")"; assert_eq "48" "${#pg}" "a strong generated password"; assert_eq "$pg" "$(sed -n 's/^DB_PASSWORD=//p' "$SB/t/immich/server.env")" "both files agree"
+  assert_not_out "$pg"; assert_eq "600" "$(stat -c %a "$SB/t/immich/postgres.env" 2>/dev/null || stat -f %Lp "$SB/t/immich/postgres.env")"
+}
 test_generate_creates_all_five_files_private_and_filled_in() {
   gen --address 192.168.1.50; assert_rc 0
   local f
