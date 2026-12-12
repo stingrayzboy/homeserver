@@ -1,0 +1,7 @@
+# What only you can do for this module. TITLE, URL, WHY and STEP lines; the address and the port settings are filled in where they are written in curly braces.
+TITLE: Set up Jellyfin (your movies and music)
+URL: http://{ADDRESS}:{PORT_JELLYFIN}
+WHY: Jellyfin asks you to create its administrator the first time, in the browser.
+STEP: Open the address above. Pick your language, then create the administrator account with a strong password.
+STEP: Add your libraries: Movies is the folder /media/movies, TV is /media/tv, Music is /media/music, Home videos is /media/homevideos. Those are the folders you copy your files into.
+STEP: On a phone, tablet or TV, install the Jellyfin app and enter the same address.

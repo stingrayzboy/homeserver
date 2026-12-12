@@ -1,0 +1,5 @@
+TITLE: Open Grafana (charts of how your server is doing)
+URL: http://{ADDRESS}:{PORT_GRAFANA}
+WHY: Grafana shows heat, disk, memory and logs, so you see a problem before it becomes one.
+STEP: Open the address above and sign in as admin with the password you chose during setup.
+STEP: Open Dashboards to see the server's health. Nothing needs setting up first.

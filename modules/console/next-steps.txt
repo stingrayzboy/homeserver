@@ -1,0 +1,5 @@
+TITLE: Open the web console (Cockpit)
+URL: https://{ADDRESS}:9091
+WHY: Cockpit lets you manage updates, disks and services from a browser.
+STEP: Open the address above. Your browser warns that the connection is not trusted: that is expected for a home server; continue.
+STEP: Sign in with this server's own user name and password. Never forward port 9091 on your router.

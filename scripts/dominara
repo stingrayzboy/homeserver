@@ -2,6 +2,7 @@
 # The one command for managing your server. (This file is installed under the name in brand.conf: scripts/install-command.sh.)
 #   <command>                  the guided setup on a new server; your server today on one that is set up
 #   <command> status           what is installed and running, with the addresses
+#   <command> next             what is left for you to do (with live ticks); also saved in ~/SERVER-NEXT-STEPS.txt
 #   <command> add [MODULE]     add something (media, photos, files, monitoring, settop, nas, console, backup)
 #   <command> remove [MODULE]  take something off; your data is kept unless you ask for it to go
 #   <command> repair           start what is installed but not running
@@ -20,7 +21,7 @@ here="$(cd "$(dirname "$src")" && pwd)"
 sub="${1:-}"; [ $# -eq 0 ] || shift
 case "$sub" in
   ""|wizard) exec "$here/wizard.sh" wizard "$@" ;;
-  status|add|remove|repair) exec "$here/wizard.sh" "$sub" "$@" ;;
+  status|next|add|remove|repair) exec "$here/wizard.sh" "$sub" "$@" ;;
   db) exec "$here/db.sh" "$@" ;;
   probe) if [ "${1:-}" = --report ] || [ "${1:-}" = --decide ] || [ "${1:-}" = --facts ]; then exec "$here/probe.sh" "$@"; else exec "$here/probe.sh" --report "$@"; fi ;;
   module|modules) exec "$here/module.sh" "$@" ;;
