@@ -107,7 +107,7 @@ test_a_path_outside_the_projects_folders_is_never_touched_even_if_a_manifest_nam
   mod remove photos --yes --delete-data --confirm-delete photos; assert_out "NOT touching"; assert_file "$SB/outside/f"
 }
 test_media_folders_are_kept_while_the_shared_folders_module_is_installed() {
-  lc_world; lc_all; lc_data; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"; touch "$SB/listen.conf"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"$SB/listen.conf\"#" "$SB/mods/nas/module.conf"
+  lc_world; lc_all; lc_data; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"; touch "$HS_LC_SYSROOT/listen.conf"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"/listen.conf\"#" "$SB/mods/nas/module.conf"
   mod remove media --yes --delete-data --confirm-delete media; assert_out "it is also used by nas, which is still installed"; assert_file "$HOME/homeserver/media/movies/keep.txt"; assert_no_file "$HOME/homeserver/jellyfin"
 }
 test_copying_first_keeps_a_complete_copy_and_a_failed_copy_deletes_nothing() {
@@ -118,11 +118,11 @@ test_copying_first_keeps_a_complete_copy_and_a_failed_copy_deletes_nothing() {
 
 # ---- dependents, usage ----
 test_a_module_another_installed_module_needs_is_not_removed() {
-  lc_world; lc_all; lc_data; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"; touch "$SB/kodi.service"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"$SB/kodi.service\"#" "$SB/mods/settop/module.conf"
+  lc_world; lc_all; lc_data; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"; touch "$HS_LC_SYSROOT/kodi.service"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"/kodi.service\"#" "$SB/mods/settop/module.conf"
   RM media; assert_rc 1; assert_err "Cannot remove media: settop needs it and is installed"; assert_contains "$(containers)" "jellyfin"
 }
 test_a_system_module_is_refused_for_now_and_so_is_an_unknown_one() {
-  lc_world; RM nas; assert_rc 1; assert_err "nas is a system module"; RM plex; assert_rc 1; assert_err 'no module called "plex"'
+  lc_world; RM nas; assert_rc 0; assert_out "nas is not installed: nothing to remove."; RM plex; assert_rc 1; assert_err 'no module called "plex"'
 }
 test_conflicting_or_misplaced_options_are_usage_errors() {
   lc_world; mod remove media --keep-data --delete-data; assert_rc 2; mod remove media --copy-to /tmp/x; assert_rc 2; mod remove media --forget; assert_rc 2; mod remove; assert_rc 2
@@ -176,7 +176,7 @@ test_install_on_a_clean_machine_does_not_mean_every_module() {
   lc_world; printf '#!/usr/bin/env bash\ntrue\n' > "$FAKE/scripts/bootstrap.sh"; chmod +x "$FAKE/scripts/bootstrap.sh"; mod install files; assert_out "bootstrap.sh will install: files"; assert_not_out "media"
 }
 test_install_refuses_a_system_module_and_the_persons_own_choice() {
-  lc_world; mod install nas; assert_rc 1; assert_err "installed by its own script"; mkdir -p "$HOME/.config/homeserver"; printf 'SERVICES_ENABLED="jellyfin"\n' > "$HOME/.config/homeserver/services.conf"; mod install files; assert_rc 1; assert_err "is set in your own settings"
+  lc_world; mod install nas; assert_rc 0; assert_out "nas is installed."; assert_file_has "$SB/installer.log" "installer setup-nas.sh"; mkdir -p "$HOME/.config/homeserver"; printf 'SERVICES_ENABLED="jellyfin"\n' > "$HOME/.config/homeserver/services.conf"; mod install files; assert_rc 1; assert_err "is set in your own settings"
 }
 test_repair_installs_again_what_is_partial_and_does_nothing_when_all_is_well() {
   lc_world; printf '#!/usr/bin/env bash\necho "bootstrap $*" >> "$CALLS"\n' > "$FAKE/scripts/bootstrap.sh"; chmod +x "$FAKE/scripts/bootstrap.sh"

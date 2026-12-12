@@ -48,6 +48,13 @@ mkrepo() {
   # only what git tracks in optional/: the local-only units must not leak into a test
   rm -f "$FAKE"/optional/*.container "$FAKE"/optional/enabled 2>/dev/null || true
   rm -rf "$FAKE"/config/local 2>/dev/null || true
+  # the machine's own files (/etc, /usr/local) are a pretend, empty root in every test: what a test finds must never depend on the machine it runs on
+  HS_LC_SYSROOT="$SB/root"; export HS_LC_SYSROOT; mkdir -p "$HS_LC_SYSROOT"
+  # module.sh install runs a system module's installer (apt, sudo, accounts): a test must never run a real one. These stand-ins only write down that they were asked.
+  HS_INSTALLERS="$SB/installers"; export HS_INSTALLERS; mkdir -p "$HS_INSTALLERS"; local i
+  for i in setup-nas.sh setup-console.sh setup-kodi.sh setup-backup.sh; do
+    printf '#!/usr/bin/env bash\necho "installer $(basename "$0") $*" >> "$SB/installer.log"\n[ ! -f "$SB/installer-fails" ] || exit 3\n' > "$HS_INSTALLERS/$i"; chmod +x "$HS_INSTALLERS/$i"
+  done
 }
 
 # ---- running things ----------------------------------------------------------------------------------------------------------

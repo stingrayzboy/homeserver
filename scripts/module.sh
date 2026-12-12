@@ -30,12 +30,13 @@ confirm_del=""; copy_to=""; ids=(); pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; pass=("$@"); break ;;
-    --dry-run) dry=1 ;; --sizes) sizes=1 ;; --clear) clear=1 ;; --refresh) refresh=1 ;; --keep-data) keep=1 ;; --delete-data) del=1 ;; --yes) yes=1 ;; --all) all=1 ;; --forget) forget=1 ;;
+    --dry-run) dry=1 ;; --sizes) sizes=1 ;; --clear) clear=1 ;; --refresh) refresh=1 ;; --keep-data) keep=1 ;; --delete-data) del=1 ;; --yes) yes=1 ;; --all) all=1 ;; --forget) forget=1 ;; --remove-packages) export LC_REMOVE_PACKAGES=1 ;; --autoremove) export LC_AUTOREMOVE=1 ;;
     --confirm-delete) confirm_del="$confirm_del $2"; shift ;; --copy-to) copy_to="$2"; shift ;; --units) qdir="$2"; shift ;; --installed) udir="$2"; shift ;; --source) source_word="$2"; shift ;;
     -*) echo "unknown option: $1 (try --help)" >&2; exit 2 ;; *) ids+=("$1") ;;
   esac; shift
 done
 export HS_LC_UNITDIR="$udir"
+: "${HS_INSTALLERS:=$here}"   # where the system modules' installer scripts are (tests point this at harmless stand-ins)
 # shellcheck source=../lib/config.sh
 . "$here/../lib/config.sh" && hs_config_load services || exit 1
 # shellcheck source=../lib/render.sh
@@ -146,11 +147,33 @@ install|repair)
     for id in $all_ids; do hs_mod_read "$id"; [ "$MOD_KIND" = container ] || continue; case "$(hs_mod_state "$qdir" "$udir" "$id")" in partial|stopped) ids+=("$id") ;; esac; done
     [ "${#ids[@]}" -gt 0 ] || { echo "Nothing needs repairing: every installed module is running."; exit 0; }
   fi
-  [ "${#ids[@]}" -gt 0 ] || { echo "usage: module.sh install ID... [-- bootstrap options]   (ids: $(echo $all_ids))" >&2; exit 2; }
+  [ "${#ids[@]}" -gt 0 ] || { echo "usage: module.sh install ID... [-- options of the installer]   (ids: $(echo $all_ids))" >&2; exit 2; }
+  # system modules (the TV box, shared folders, web console, backups) have an installer script of their own: run it, and record what was already on the machine first
+  cont=(); sysids=()
+  for id in "${ids[@]}"; do hs_mod_read "$id" >/dev/null || exit 1; if [ "$MOD_KIND" = system ]; then sysids+=("$id"); else cont+=("$id"); fi; done
+  if [ "${#sysids[@]}" -gt 0 ]; then
+    [ "$cmd" = install ] || { echo "repair works on the container modules; run  module.sh install ${sysids[*]}  again to redo a system module (its installer is safe to repeat)." >&2; exit 1; }
+    [ "${#cont[@]}" = 0 ] || [ "${#pass[@]}" = 0 ] || { echo "Options after -- go to one installer: install container and system modules in separate commands." >&2; exit 2; }
+    for id in "${sysids[@]}"; do
+      hs_mod_read "$id"; inst="$MOD_INSTALLER"
+      [ "$id" != remote ] || { echo "remote access (Tailscale) is installed by the next phase of this work, not yet." >&2; exit 1; }
+      [ -n "$inst" ] && [ -x "$HS_INSTALLERS/$inst" ] || { echo "$id has no installer script ($inst)." >&2; exit 1; }
+      if [ "$dry" = 1 ]; then echo "$id: would run scripts/$inst ${pass[*]:-}"; continue; fi
+      rm -f "$HS_CFG_MACHINE_DIR/removed/$id"; mkdir -p "$(hs_receipt_dir)"; pre=""; for pk in $MOD_SYS_PACKAGES; do _hs_pkg_installed "$pk" && pre="$pre $pk"; done
+      [ -f "$(hs_receipt_dir)/$id.pre" ] || printf 'PRE_PACKAGES="%s"\n' "${pre# }" > "$(hs_receipt_dir)/$id.pre"
+      echo "Installing $id: $MOD_TITLE"
+      if "$HS_INSTALLERS/$inst" "${pass[@]}"; then
+        [ "$(hs_receipt_get "$id" SOURCE)" = inferred ] || hs_receipt_write "$qdir" "$udir" "$id" installer >/dev/null
+        echo "$id is installed."
+      else echo "$inst did not finish, so $id is not recorded as installed. Run the command again after reading what it said." >&2; [ -f "$(hs_receipt_dir)/$id.receipt" ] || rm -f "$(hs_receipt_dir)/$id.pre"; exit 1; fi
+    done
+    [ "${#cont[@]}" -gt 0 ] || exit 0
+    ids=("${cont[@]}")
+  fi
   # "add" means: what is installed now, plus these. (The default choice is every module, which is not what "install media" on a clean machine means.)
   # shellcheck disable=SC2046
   choose $(installed_container_ids) "${ids[@]}"
-  [ -n "$words" ] || { echo "None of those is a container module: $sysnote is installed by its own script." >&2; exit 1; }
+  [ -n "$words" ] || { echo "Nothing to install here." >&2; exit 1; }
   show_choice
   if [ "$dry" = 1 ]; then echo "(dry run: nothing was written or installed)"; exit 0; fi
   store_choice || exit 1
@@ -163,18 +186,30 @@ remove)
   mode=keep; [ "$del" = 0 ] || mode=delete
   targets=""
   if [ "$all" = 1 ]; then
-    for id in $(printf '%s\n' $all_ids | sed '1!G;h;$!d'); do hs_mod_read "$id"; [ "$MOD_KIND" = container ] || continue; [ "$(hs_mod_state "$qdir" "$udir" "$id")" = absent ] || targets="$targets $id"; done
-    [ -n "$targets" ] || echo "No container module is installed."
+    for id in $(printf '%s\n' $all_ids | sed '1!G;h;$!d'); do
+      hs_mod_read "$id"
+      case "$(hs_mod_state "$qdir" "$udir" "$id")" in absent) continue ;; found) [ "$MOD_KIND" = system ] && continue ;; esac
+      if [ "$id" = remote ]; then echo "remote access (Tailscale) is not removed by this command yet: it needs its own careful steps (the next phase). Left as it is."; continue; fi
+      targets="$targets $id"
+    done
+    [ -n "$targets" ] || echo "No module is installed."
   else
     [ "${#ids[@]}" -gt 0 ] || { echo "usage: module.sh remove ID... | --all   (ids: $(echo $all_ids))" >&2; exit 2; }
     for id in "${ids[@]}"; do
       hs_mod_read "$id" >/dev/null || exit 1
-      [ "$MOD_KIND" = container ] || { echo "$id is a system module: removing those is the next step of this work, not this one." >&2; exit 1; }
+      [ "$id" != remote ] || { echo "remote access (Tailscale) is not removed by this command yet: it needs its own careful steps (the next phase)." >&2; exit 1; }
       targets="$targets $id"
     done
   fi
   targets="${targets# }"
-  present=""; for id in $targets; do if [ "$(hs_mod_state "$qdir" "$udir" "$id")" = absent ] && [ ! -f "$(hs_lc_marker "$id")" ]; then echo "$id is not installed: nothing to remove."; else present="$present $id"; fi; done
+  present=""; for id in $targets; do
+    st="$(hs_mod_state "$qdir" "$udir" "$id")"
+    if [ -f "$HS_CFG_MACHINE_DIR/removed/$id" ] && [ ! -f "$(hs_lc_marker "$id")" ]; then
+      # taken off earlier with its data kept: only a delete request has anything left to do
+      if [ "$mode" = delete ]; then present="$present $id"; else echo "$id was taken off earlier and its data was kept (remove it with --delete-data to delete that too)."; fi
+    elif [ "$st" = found ] && [ ! -f "$(hs_lc_marker "$id")" ]; then echo "$id: the package is on this server, but nothing was set up by this project, so there is nothing to remove (it is left as it is)."
+    elif [ "$st" = absent ] && [ ! -f "$(hs_lc_marker "$id")" ]; then echo "$id is not installed: nothing to remove."; else present="$present $id"; fi
+  done
   targets="${present# }"; [ -n "$targets" ] || exit 0
   # a module another installed module needs cannot go while that one stays
   for id in $targets; do
@@ -201,6 +236,11 @@ remove)
       if [ -t 0 ] && [ -t 1 ]; then printf 'This DELETES the data of %s for good. Type its name (%s) to confirm: ' "$id" "$id"; read -r typed || typed=""; [ "$typed" = "$id" ] || { echo "That is not $id. Nothing was changed." >&2; exit 1; }
       else echo "Deleting the data of $id needs --confirm-delete $id (or typing its name at a terminal). Nothing was changed." >&2; exit 1; fi
     done
+  fi
+  need_sudo=0; for id in $targets; do hs_mod_read "$id"; [ "$MOD_KIND" = system ] && need_sudo=1; done
+  if [ "$need_sudo" = 1 ] && [ "$(id -u)" != 0 ]; then
+    echo "Some steps need administrator rights (marked in the plan)."
+    sudo -n true 2>/dev/null || sudo -v || { echo "No administrator rights: nothing was changed." >&2; exit 1; }
   fi
   rc=0; LC_COPY_TO="$copy_to"
   for id in $targets; do echo; echo "Removing $id ($mode data)"; hs_mod_read "$id"; hs_lc_remove "$qdir" "$id" "$mode" 0 || rc=1; done
