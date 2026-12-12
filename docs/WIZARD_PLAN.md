@@ -456,6 +456,17 @@ The command and the wizard: `brand.conf` + `lib/brand.sh`, `scripts/dominara` (d
 - **Found by running it:** sourcing `/etc/os-release` (which defines `VERSION`) overwrote the installer's own variable, so the download address contained "26.04.1 LTS (Resolute Raccoon)"; it is now read in a sub-shell and the variable renamed. `-r /dev/tty` is true with no terminal, so the installer now tries to open it.
 - **Not done:** publishing a release, a fresh-machine matrix on every supported setup, and the real trial with a person who has never used a terminal.
 
+## 10j. W2, as built (remote access)
+
+`scripts/setup-tailscale.sh`, the `remote` module, `_lc_remote_before` and `_lc_remote_after` in `lib/lifecycle.sh`, the wizard's explanation screen.
+
+- **Install:** adds Tailscale's own package source and signing key (in `/etc/apt`), installs the package, starts it and **signs in with the person's phone** (`tailscale up --qr`: a link and a QR code). No key or password is typed or stored. It never turns on Funnel (public sharing), an exit node or subnet routing, and says so. It waits up to five minutes for the approval, then prints this computer's Tailscale name and address.
+- **The wizard** shows a screen of its own first (what Tailscale is, what you need, what to know, what it is not), and the answer defaults to no.
+- **Removal, in this order:** (1) refuse to go on if you are connected through Tailscale right now (`--allow-disconnect` overrides, with a warning); (2) `tailscale logout`, then `tailscale down`, so this machine's key stops working; (3) any service set to `EXPOSE_*=tailscale` goes back to the home network if the wizard set it, and is **reported, never edited**, if it is in the person's own file; (4) the generic system steps: stop the service, remove the package source and key, remove only packages the receipt proves were added; (5) **the person is told to delete the machine from their Tailscale admin page** (with its name and address), because logging out does not remove its entry; (6) the final check. A Tailscale that was already on the machine is signed out but its package stays unless `--remove-packages`.
+- **Live check** for `dominara next`: done when Tailscale reports it is running.
+- **Run for real (on the test VM):** the real installer added Tailscale's repository and key, installed `tailscale 1.106.5`, started the daemon and produced a genuine sign-in link, then waited for a phone; the real removal then took the package, source, key and service away and left no command.
+- **Not verified, because it needs the owner's phone and Tailscale account:** the actual sign-in approval, `logout` and `down` against a signed-in machine, the hand-back of a service bound to a real Tailscale address, and the machine's entry disappearing from the admin page after the instructed deletion. The plan's test for this (section 7, decided) is: run `dominara add remote`, approve the link on the phone, check `dominara next`, then `dominara remove remote`, delete the machine on the admin page, and confirm it is gone.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.

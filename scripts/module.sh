@@ -30,7 +30,7 @@ confirm_del=""; copy_to=""; ids=(); pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; pass=("$@"); break ;;
-    --dry-run) dry=1 ;; --sizes) sizes=1 ;; --clear) clear=1 ;; --refresh) refresh=1 ;; --keep-data) keep=1 ;; --delete-data) del=1 ;; --yes) yes=1 ;; --all) all=1 ;; --forget) forget=1 ;; --remove-packages) export LC_REMOVE_PACKAGES=1 ;; --autoremove) export LC_AUTOREMOVE=1 ;;
+    --dry-run) dry=1 ;; --sizes) sizes=1 ;; --clear) clear=1 ;; --refresh) refresh=1 ;; --keep-data) keep=1 ;; --delete-data) del=1 ;; --yes) yes=1 ;; --all) all=1 ;; --forget) forget=1 ;; --remove-packages) export LC_REMOVE_PACKAGES=1 ;; --allow-disconnect) export LC_ALLOW_CUT=1 ;; --autoremove) export LC_AUTOREMOVE=1 ;;
     --confirm-delete) confirm_del="$confirm_del $2"; shift ;; --copy-to) copy_to="$2"; shift ;; --units) qdir="$2"; shift ;; --installed) udir="$2"; shift ;; --source) source_word="$2"; shift ;;
     -*) echo "unknown option: $1 (try --help)" >&2; exit 2 ;; *) ids+=("$1") ;;
   esac; shift
@@ -165,7 +165,6 @@ install|repair)
     [ "${#cont[@]}" = 0 ] || [ "${#pass[@]}" = 0 ] || { echo "Options after -- go to one installer: install container and system modules in separate commands." >&2; exit 2; }
     for id in "${sysids[@]}"; do
       hs_mod_read "$id"; inst="$MOD_INSTALLER"
-      [ "$id" != remote ] || { echo "remote access (Tailscale) is installed by the next phase of this work, not yet." >&2; exit 1; }
       [ -n "$inst" ] && [ -x "$HS_INSTALLERS/$inst" ] || { echo "$id has no installer script ($inst)." >&2; exit 1; }
       if [ "$dry" = 1 ]; then echo "$id: would run scripts/$inst ${pass[*]:-}"; continue; fi
       rm -f "$HS_CFG_MACHINE_DIR/removed/$id"; mkdir -p "$(hs_receipt_dir)"; pre=""; for pk in $MOD_SYS_PACKAGES; do _hs_pkg_installed "$pk" && pre="$pre $pk"; done
@@ -198,7 +197,6 @@ remove)
     for id in $(printf '%s\n' $all_ids | sed '1!G;h;$!d'); do
       hs_mod_read "$id"
       case "$(hs_mod_state "$qdir" "$udir" "$id")" in absent) continue ;; found) [ "$MOD_KIND" = system ] && continue ;; esac
-      if [ "$id" = remote ]; then echo "remote access (Tailscale) is not removed by this command yet: it needs its own careful steps (the next phase). Left as it is."; continue; fi
       targets="$targets $id"
     done
     [ -n "$targets" ] || echo "No module is installed."
@@ -206,7 +204,6 @@ remove)
     [ "${#ids[@]}" -gt 0 ] || { echo "usage: module.sh remove ID... | --all   (ids: $(echo $all_ids))" >&2; exit 2; }
     for id in "${ids[@]}"; do
       hs_mod_read "$id" >/dev/null || exit 1
-      [ "$id" != remote ] || { echo "remote access (Tailscale) is not removed by this command yet: it needs its own careful steps (the next phase)." >&2; exit 1; }
       targets="$targets $id"
     done
   fi

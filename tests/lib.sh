@@ -53,7 +53,7 @@ mkrepo() {
   HS_LC_SYSROOT="$SB/root"; export HS_LC_SYSROOT; mkdir -p "$HS_LC_SYSROOT"
   # module.sh install runs a system module's installer (apt, sudo, accounts): a test must never run a real one. These stand-ins only write down that they were asked.
   HS_INSTALLERS="$SB/installers"; export HS_INSTALLERS; mkdir -p "$HS_INSTALLERS"; local i
-  for i in setup-nas.sh setup-console.sh setup-kodi.sh setup-backup.sh; do
+  for i in setup-nas.sh setup-console.sh setup-kodi.sh setup-backup.sh setup-tailscale.sh; do
     printf '#!/usr/bin/env bash\necho "installer $(basename "$0") $*" >> "$SB/installer.log"\n[ ! -f "$SB/installer-fails" ] || exit 3\n' > "$HS_INSTALLERS/$i"; chmod +x "$HS_INSTALLERS/$i"
   done
 }

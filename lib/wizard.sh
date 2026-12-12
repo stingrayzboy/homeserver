@@ -79,7 +79,6 @@ wiz_items() {
   WIZ_ITEMS=()
   for id in $(hs_mod_ids); do
     hs_mod_read "$id" >/dev/null || continue
-    [ "$id" != remote ] || continue    # remote access (Tailscale) has its own careful steps: the next phase
     st="$(hs_mod_state "$WIZ_QDIR" "$WIZ_UDIR" "$id")"
     case "$mode" in
       add)    case "$st" in absent|found) ;; *) continue ;; esac ;;
@@ -91,6 +90,19 @@ wiz_items() {
   done
 }
 
+# wiz_remote_explain: remote access changes who can reach the server, so it gets a screen of its own before the question (plan section 3). Returns 0 for yes.
+wiz_remote_explain() {
+  tui_box "$(tui_emoji "🌍")Reaching your server when you are away from home" \
+    "Tailscale makes a private, encrypted link between your own devices, so your phone can open your server from anywhere, as if it were at home. Nothing is opened on your router." "" \
+    "$(tui_sym ok) Free for personal use (check their terms). No router settings; works behind any internet provider. Encrypted between your devices." "" \
+    "$(tui_sym warn) You need an account with Google, Microsoft, GitHub or Apple. Tailscale (a company) then knows which devices you have and when they connect; it cannot read what they send." \
+    "$(tui_sym warn) Every phone or laptop that should connect needs the Tailscale app, signed in to the same account." \
+    "$(tui_sym warn) If someone takes over that account they can reach your server: use a strong password and two-step sign-in on it." \
+    "$(tui_sym warn) By default every device on your account can open every service here, including ones with no login of their own (Prometheus, node-exporter)." "" \
+    "$(tui_sym err) It is not a public link: you cannot send a friend an address. I will never turn on public sharing (Funnel), exit nodes or subnet routing."
+  tui_say "You will sign in on your PHONE: I show a link and a QR code. No key or password is typed here or stored."
+  tui_yesno "Set up Tailscale?" n
+}
 # wiz_review IDS: the plan in plain words; returns 0 if the person says go
 wiz_review() {
   local ids="$1" id ram=0 addr k p lines=()
@@ -155,14 +167,23 @@ wiz_flow_wizard() {
   if [ "$any" = 1 ]; then echo; tui_say "This server already has things installed."; wiz_status; return 0; fi
   echo; wiz_pick wizard "What should your server do for you?" || { tui_say "Nothing was changed."; return 0; }
   [ -n "$WIZ_PICKED" ] || { tui_say "You did not choose anything, so there is nothing to do. Nothing was changed."; return 0; }
+  WIZ_PICKED="$(wiz_confirm_remote "$WIZ_PICKED")"
+  [ -n "$WIZ_PICKED" ] || { tui_say "Nothing chosen, nothing changed."; return 0; }
   wiz_review "$WIZ_PICKED" || { tui_say "Nothing was changed."; return 0; }
   wiz_install "$WIZ_PICKED" || return 1
   wiz_done
+}
+# wiz_confirm_remote IDS: if remote access is among them, explain it and drop it unless the answer is yes; prints the ids to go on with
+wiz_confirm_remote() {
+  local ids="$1" id out=""
+  case " $ids " in *" remote "*) wiz_remote_explain >&2 || { for id in $ids; do [ "$id" = remote ] || out="$out $id"; done; ids="${out# }"; tui_say "Remote access was left out. You can add it later:  $HS_BRAND_COMMAND add remote" >&2; } ;; esac
+  printf '%s' "$ids"
 }
 wiz_flow_add() {
   if [ "$#" -gt 0 ]; then WIZ_PICKED="$*"; else
     wiz_pick add "What would you like to add?"; case $? in 2) tui_say "Everything is already installed."; return 0 ;; 1) tui_say "Nothing was changed."; return 0 ;; esac
   fi
+  WIZ_PICKED="$(wiz_confirm_remote "$WIZ_PICKED")"
   [ -n "$WIZ_PICKED" ] || { tui_say "Nothing chosen, nothing changed."; return 0; }
   local hw; hw="$(mktemp)"; wiz_hardware > "$hw"   # to a file, not a sub-shell: the decisions have to stay in this shell
   if [ "$WIZ_REFUSED" = 1 ]; then tui_err "This computer cannot take that right now:"; cat "$hw"; rm -f "$hw"; return 1; fi

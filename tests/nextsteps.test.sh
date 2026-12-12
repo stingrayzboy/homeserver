@@ -60,11 +60,12 @@ test_the_command_help_lists_next() { world; D help; assert_out "dominara next"; 
 
 # ---- the step files themselves ----
 test_every_installable_module_has_steps_with_a_title_and_at_least_one_step_and_every_placeholder_is_a_real_setting() {
+  # placeholders that are not settings: the address and the Tailscale address are filled in by the library
   local d id f bad="" p
-  for d in "$REPO"/modules/*/; do id="$(basename "$d")"; [ "$id" != remote ] || continue
+  for d in "$REPO"/modules/*/; do id="$(basename "$d")"
     f="$d/next-steps.txt"; [ -f "$f" ] || { bad="$bad $id:missing"; continue; }
     grep -q '^TITLE: ' "$f" || bad="$bad $id:no-title"; grep -q '^STEP: ' "$f" || bad="$bad $id:no-step"
-    for p in $(grep -o '{PORT_[A-Z_]*}' "$f" | tr -d '{}' | sort -u); do grep -q "^$p=" "$REPO"/config/network.example.conf || bad="$bad $id:$p"; done
+    for p in $(grep -o "{PORT_[A-Z_]*}" "$f" | tr -d "{}" | sort -u); do grep -q "^$p=" "$REPO"/config/network.example.conf || bad="$bad $id:$p"; done
     if grep -qvE '^(#|TITLE: |URL: |WHY: |STEP: |$)' "$f"; then bad="$bad $id:unknown-line"; fi
   done
   assert_eq "" "$bad" "next-steps files with problems:"

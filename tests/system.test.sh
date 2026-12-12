@@ -93,8 +93,8 @@ test_a_package_that_will_not_go_is_reported_and_the_marker_stays_so_a_rerun_fini
   stub apt-get 'echo "apt-get $*" >> "$SB/cmds.log"; exit 100'
   RM console; assert_rc 1; assert_out "LEFT: the package cockpit is still installed"; assert_out "Finished with problems"; [ -f "$HOME/.config/homeserver/removing/console.state" ] || _fail "no marker was kept"
 }
-test_tailscale_is_left_for_its_own_phase() {
-  lc_sys_world; RM remote; assert_rc 1; assert_err "not removed by this command yet"; mod install remote; assert_rc 1; assert_err "next phase"
+test_remote_access_is_no_longer_refused_it_is_a_module_like_the_others() {
+  lc_sys_world; RM remote; assert_rc 0; assert_out "nothing was set up by this project"; mod install remote; assert_rc 0; assert_out "remote is installed."; assert_file_has "$SB/installer.log" "installer setup-tailscale.sh"
 }
 test_removing_everything_takes_the_system_modules_too_in_reverse_order() {
   lc_sys_world; lc_all; lc_data; sys_install nas console settop; sys_install backup; adopt_as installer; for m in nas console settop backup; do sys_pre "$m" ""; done; adopt_as installer
