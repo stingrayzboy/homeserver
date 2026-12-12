@@ -113,6 +113,7 @@ wiz_install() {
   for id in $ids; do hs_mod_read "$id" >/dev/null; if [ "$MOD_KIND" = system ]; then sys="$sys $id"; else cont="$cont $id"; fi; done
   wiz_write_settings
   export HS_DROP_UNITS="$WIZ_DROP"
+  export HS_INTERNAL_PASSWORDS=generated   # the databases' passwords are made and kept, never asked for or shown: dominara db is the way in
   if [ -n "$sys" ]; then "$WIZ_HERE/scripts/module.sh" install ${sys# } || { tui_err "Something did not finish. Nothing else was started. Read the lines above, then run  $HS_BRAND_COMMAND add  again."; return 1; }; fi
   # HS_WIZARD_PASS: extra options for bootstrap.sh (tests use --no-start; a person never needs it)
   local pass=(); [ -z "${HS_WIZARD_PASS:-}" ] || { pass=(--); read -r -a extra <<< "$HS_WIZARD_PASS"; pass+=("${extra[@]}"); }

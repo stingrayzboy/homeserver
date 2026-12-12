@@ -50,6 +50,9 @@ umask 077
 say()  { printf '%s\n' "$*"; }
 rule() { say "------------------------------------------------------------------------"; }
 
+# HS_INTERNAL_PASSWORDS=generated (the wizard sets it): the two database passwords are never asked for and never shown. Nobody ever types them, and
+# `dominara db` is the supported way in if one is ever needed. The passwords a person uses (the admin logins) are still asked for.
+internal="${HS_INTERNAL_PASSWORDS:-}"
 newpw() { if command -v openssl >/dev/null 2>&1; then openssl rand -hex 24; else head -c 36 /dev/urandom | base64 | tr -d '/+=\n' | head -c 48; fi; }
 
 # set_kv FILE KEY VALUE: replace KEY=... with KEY=VALUE without ever putting the value in a command line or a sed pattern
@@ -128,18 +131,19 @@ fi
 summary=()   # lines: "what|source|where"
 reveal=()    # lines: "what|password|where"
 
+ask_internal() { if [ "$internal" = generated ]; then answer="$(newpw)"; source_of="generated, never shown"; else ask "$1"; fi; }
 record() { # record "what" "where"
   summary+=("$1|$source_of|$2")
   if [ "$source_of" = generated ]; then reveal+=("$1|$answer|$2"); fi
 }
 
 if want immich && [ "$st_immich" = absent ]; then
-  ask "Immich (photos) database password"; pw="$answer"; record "Immich database password" "$IS and $IP"
+  ask_internal "Immich (photos) database password"; pw="$answer"; record "Immich database password" "$IS and $IP"
   mk immich-server "$IS"; mk immich-postgres "$IP"
   set_kv "$IS" DB_PASSWORD "$pw"; set_kv "$IP" POSTGRES_PASSWORD "$pw"
 fi
 if want nextcloud && [ "$st_nc" = absent ]; then
-  ask "Nextcloud database password"; pw="$answer"; record "Nextcloud database password" "$NS and $NP"
+  ask_internal "Nextcloud database password"; pw="$answer"; record "Nextcloud database password" "$NS and $NP"
   ask "Nextcloud admin password (you sign in to Nextcloud with this; user name: admin)"; apw="$answer"; record "Nextcloud admin login (user: admin)" "$NS"
   if [ -z "$address" ]; then
     guess="$( (hostname -I 2>/dev/null || ipconfig getifaddr en0 2>/dev/null || true) | awk '{print $1}')"; guess="${guess:-192.168.1.50}"
