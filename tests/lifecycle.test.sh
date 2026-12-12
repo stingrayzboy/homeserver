@@ -6,12 +6,12 @@ RM() { mod remove "$@" --yes; }
 
 test_the_plan_comes_first_and_a_dry_run_changes_nothing() {
   lc_world; lc_all; lc_data; local before; before="$(find "$SB" "$HOME" -type f -not -name calls.log -not -name out.txt -not -name err.txt | sort | xargs cat | wc -c)"
-  mod remove media --dry-run; assert_rc 0; assert_out "THE PLAN (keep data)"; assert_out "would: stop jellyfin"; assert_out "would: remove the container jellyfin"; assert_out "would: remove the image docker.io/jellyfin/jellyfin:12.4"
+  mod remove media --dry-run; assert_rc 0; assert_out "THE PLAN (keep data)"; assert_out "would: stop jellyfin"; assert_out "would: remove the container jellyfin"; assert_out "would: remove the image ghcr.io/jellyfin/jellyfin:12.4"
   assert_out "kept your data: $HOME/homeserver/media/movies"; assert_out "(dry run: nothing was changed)"
   assert_eq "$before" "$(find "$SB" "$HOME" -type f -not -name calls.log -not -name out.txt -not -name err.txt | sort | xargs cat | wc -c)" "files changed"; assert_not_called 'podman rm'; assert_not_called 'systemctl.* stop'
 }
 test_removing_a_module_stops_and_removes_it_and_keeps_the_data_by_default() {
-  lc_world; lc_all; lc_data; RM media; assert_rc 0; assert_out "Removing media (keep data)"; assert_out "removed the container jellyfin"; assert_out "removed the image docker.io/jellyfin/jellyfin:12.4"; assert_out "checked: nothing of media is installed or running any more"
+  lc_world; lc_all; lc_data; RM media; assert_rc 0; assert_out "Removing media (keep data)"; assert_out "removed the container jellyfin"; assert_out "removed the image ghcr.io/jellyfin/jellyfin:12.4"; assert_out "checked: nothing of media is installed or running any more"
   assert_not_contains "$(units)" "jellyfin.container"; assert_not_contains "$(containers)" "jellyfin"; assert_not_contains "$(images)" "jellyfin"
   assert_file "$HOME/homeserver/media/movies/keep.txt"; assert_file "$HOME/homeserver/jellyfin/keep.txt"; assert_called 'systemctl --user stop jellyfin.service'; assert_called 'systemctl --user daemon-reload'
   assert_contains "$(containers)" "immich-server"; assert_contains "$(units)" "nextcloud.container"; assert_contains "$(images)" "grafana"
@@ -37,8 +37,8 @@ test_with_the_data_deleted_the_persons_drop_ins_go_too() {
 
 # ---- images, networks and sharing ----
 test_an_image_another_module_still_uses_is_kept_and_goes_with_the_last_one() {
-  lc_world; lc_all; lc_data; RM photos; assert_out "removed the image ghcr.io/immich-app/immich-server:v3.4.2"; assert_out "(also used by nextcloud-redis)"; assert_out "kept the image docker.io/valkey/valkey:9@sha256:"; assert_contains "$(images)" "valkey/valkey:9"
-  RM files; assert_out "removed the image docker.io/valkey/valkey:9"; assert_not_contains "$(images)" "valkey" "the shared image goes with the last module that used it"
+  lc_world; lc_all; lc_data; RM photos; assert_out "removed the image ghcr.io/immich-app/immich-server:v3.4.2"; assert_out "(also used by nextcloud-redis)"; assert_out "kept the image ghcr.io/valkey-io/valkey:9@sha256:"; assert_contains "$(images)" "valkey-io/valkey:9"
+  RM files; assert_out "removed the image ghcr.io/valkey-io/valkey:9"; assert_not_contains "$(images)" "valkey" "the shared image goes with the last module that used it"
 }
 # Podman keeps "repository:tag" and "repository@digest" as two images (the digest one lists as <none>); found on the VM: removing photos last left valkey:9 behind
 # found on the VM: the network's service stayed "active (exited)", so after a remove and an install systemd never recreated the network and every container failed to start
@@ -51,23 +51,23 @@ test_a_modules_network_service_is_stopped_with_it_so_it_is_recreated_when_the_mo
 systemctl_active() { grep -qxF "$1" "$SB/active"; }
 test_the_last_module_to_use_an_image_takes_the_tag_and_the_digest_spellings_of_it() {
   lc_world; lc_all; lc_data
-  printf '%s\n' "docker.io/valkey/valkey 9 sha256:aaa" "docker.io/valkey/valkey <none> sha256:bbb" > "$PM/spell"
-  RM files; assert_out "kept the image docker.io/valkey/valkey:9 (also used by immich-redis)"; assert_eq "2" "$(wc -l < "$PM/spell" | tr -d ' ')" "nothing goes while photos still uses it"
+  printf '%s\n' "ghcr.io/valkey-io/valkey 9 sha256:aaa" "ghcr.io/valkey-io/valkey <none> sha256:bbb" > "$PM/spell"
+  RM files; assert_out "kept the image ghcr.io/valkey-io/valkey:9 (also used by immich-redis)"; assert_eq "2" "$(wc -l < "$PM/spell" | tr -d ' ')" "nothing goes while photos still uses it"
   RM photos; assert_eq "0" "$(wc -l < "$PM/spell" | tr -d ' ')" "both spellings go with the last module"; assert_out "(the same image under another name)"
 }
 test_a_digest_only_image_is_left_alone_while_an_installed_unit_still_uses_that_repository() {
   lc_world; lc_all; lc_data
-  printf '[Container]\nImage=docker.io/valkey/valkey:8\n' > "$UD/other.container"
-  printf '%s\n' "docker.io/valkey/valkey 9 sha256:aaa" "docker.io/valkey/valkey <none> sha256:bbb" > "$PM/spell"
+  printf '[Container]\nImage=ghcr.io/valkey-io/valkey:8\n' > "$UD/other.container"
+  printf '%s\n' "ghcr.io/valkey-io/valkey 9 sha256:aaa" "ghcr.io/valkey-io/valkey <none> sha256:bbb" > "$PM/spell"
   RM photos; RM files
-  assert_eq "docker.io/valkey/valkey <none> sha256:bbb" "$(cat "$PM/spell")" "the plain tag goes, the digest-only image may be the other unit's"
+  assert_eq "ghcr.io/valkey-io/valkey <none> sha256:bbb" "$(cat "$PM/spell")" "the plain tag goes, the digest-only image may be the other unit's"
 }
 test_older_layers_left_behind_by_an_update_are_removed_but_other_dangling_images_are_not() {
-  lc_world; lc_all; lc_data; echo "old1 docker.io/jellyfin/jellyfin@sha256:aaa" >> "$PM/dangling"; echo "other1 docker.io/someone/else@sha256:bbb" >> "$PM/dangling"
+  lc_world; lc_all; lc_data; echo "old1 ghcr.io/jellyfin/jellyfin@sha256:aaa" >> "$PM/dangling"; echo "other1 docker.io/someone/else@sha256:bbb" >> "$PM/dangling"
   RM media; assert_out "removed an older version of it (old1)"; assert_not_contains "$(cat "$PM/dangling" | tr '\n' ' ')" "old1"; assert_contains "$(cat "$PM/dangling" | tr '\n' ' ')" "other1"
 }
 test_an_image_that_podman_says_is_in_use_is_kept_and_reported() {
-  lc_world; lc_all; lc_data; echo "docker.io/jellyfin/jellyfin:12.4" > "$PM/inuse"; RM media; assert_rc 0; assert_out "kept the image docker.io/jellyfin/jellyfin:12.4 (still in use by something else)"
+  lc_world; lc_all; lc_data; echo "ghcr.io/jellyfin/jellyfin:12.4" > "$PM/inuse"; RM media; assert_rc 0; assert_out "kept the image ghcr.io/jellyfin/jellyfin:12.4 (still in use by something else)"
 }
 test_the_networks_of_a_module_go_with_it_and_only_it() {
   lc_world; lc_all; lc_data; RM photos; assert_no_file "$UD/immich.network"; assert_file "$UD/nextcloud.network"; assert_not_contains "$(cat "$PM/networks" | tr '\n' ' ')" "immich"; assert_contains "$(cat "$PM/networks" | tr '\n' ' ')" "nextcloud"; assert_out "removed the network immich"
@@ -158,7 +158,7 @@ test_forgetting_the_record_returns_to_the_default_which_is_what_a_machine_that_n
 test_a_removal_that_was_cut_short_is_finished_by_running_it_again() {
   lc_world; lc_all; lc_data
   # the state after a crash: the unit files and the wizard's choice are done, the container and the image are not, and the marker holds what was known
-  mkdir -p "$HOME/.config/homeserver/removing"; printf 'MODE="keep"\nUNITS="jellyfin"\nNAMES="jellyfin"\nIMAGES="docker.io/jellyfin/jellyfin:12.4"\nNETS=""\n' > "$HOME/.config/homeserver/removing/media.state"; rm -f "$UD/jellyfin.container"
+  mkdir -p "$HOME/.config/homeserver/removing"; printf 'MODE="keep"\nUNITS="jellyfin"\nNAMES="jellyfin"\nIMAGES="ghcr.io/jellyfin/jellyfin:12.4"\nNETS=""\n' > "$HOME/.config/homeserver/removing/media.state"; rm -f "$UD/jellyfin.container"
   mod status; assert_out "A removal of media was interrupted"; RM media; assert_rc 0; assert_out "continuing a removal that was interrupted"; assert_not_contains "$(containers)" "jellyfin"; assert_not_contains "$(images)" "jellyfin"; assert_no_file "$HOME/.config/homeserver/removing/media.state"
   assert_file "$HOME/homeserver/media/movies/keep.txt"
 }

@@ -110,6 +110,7 @@ ending in `:Z` (SELinux-style relabel, harmless on Ubuntu and required elsewhere
 `HealthRetries` and `HealthStartPeriod`, and `Restart=always` with a generous `TimeoutStartSec=`.
 
 Before you pin or add a healthcheck:
+- **Pick the registry in this order: `quay.io`, then the project's own `ghcr.io`, and `docker.io` only when the project publishes nowhere else.** This project is community-run and open source only, so it does not depend on Docker Hub where it can avoid it. Before switching an image, confirm it is **the same image**: the `linux/amd64` manifest digest must match the one already in use (`podman manifest inspect <image>`), and keep an existing `@sha256:` pin only if it also resolves in the new registry. Still on `docker.io` because nothing else publishes them: Grafana, Loki, Alloy, Nextcloud and PostgreSQL (the CentOS variant on quay.io is not a drop-in).
 - **Confirm the tag exists.** Docker Hub: `curl -s -o /dev/null -w '%{http_code}' https://hub.docker.com/v2/repositories/<org>/<name>/tags/<tag>` (200 means it exists).
 - **Test the health command in the running container first:** `podman exec <name> <command>` and check the exit code is 0. Not every image has `curl` or `wget`.
 
