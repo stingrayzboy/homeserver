@@ -1,0 +1,5 @@
+TITLE: Start your first backup
+WHY: The backup is installed but has not run yet; the first run takes a long time.
+STEP: Start it now, and let it run in the background:  systemctl --user start --no-block homeserver-backup.service
+STEP: Watch it with:  journalctl --user -u homeserver-backup -f
+STEP: A backup only counts once the weekly restore test has passed. Keep the drive plugged in.

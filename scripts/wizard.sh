@@ -2,6 +2,7 @@
 # The wizard's screens, one command per screen. Normally you reach these through the brand command (scripts/dominara):
 #   wizard.sh wizard            the guided setup: looks at this computer, asks what you want, shows the plan, installs
 #   wizard.sh status            your server today (read-only)
+#   wizard.sh next              what is left for you to do, with live ticks, saved in ~/SERVER-NEXT-STEPS.txt
 #   wizard.sh add [MODULE...]   add something (a list to tick when no module is named)
 #   wizard.sh remove [MODULE...]   take something off, keeping your data unless you say otherwise
 #   wizard.sh repair            start what is installed but not running
@@ -30,12 +31,15 @@ done
 # shellcheck source=../lib/tui.sh
 . "$here/../lib/tui.sh"
 # shellcheck source=../lib/wizard.sh
+. "$here/../lib/nextsteps.sh"
+# shellcheck source=../lib/wizard.sh
 . "$here/../lib/wizard.sh"
 tui_init ${plain:+"$plain"}; tui_guard
 WIZ_DRY="$dry"; WIZ_YES="$yes"
 case "$cmd" in
   wizard|"") wiz_flow_wizard ;;
   status)    wiz_status ;;
+  next)      wiz_next ;;
   add)       wiz_flow_add ${args[@]+"${args[@]}"} ;;
   remove)    wiz_flow_remove ${args[@]+"${args[@]}"} ;;
   repair)    wiz_flow_repair ${args[@]+"${args[@]}"} ;;

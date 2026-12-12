@@ -1,0 +1,5 @@
+TITLE: Sign in to Nextcloud (your own Google Drive)
+URL: http://{ADDRESS}:{PORT_NEXTCLOUD}
+WHY: Nextcloud is already set up with the administrator login you chose during setup (the user name is admin).
+STEP: Open the address above and sign in as admin with the password you chose.
+STEP: Install the Nextcloud desktop and phone apps, enter the same address, and sign in to start syncing.

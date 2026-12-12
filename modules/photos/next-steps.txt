@@ -1,0 +1,6 @@
+TITLE: Set up Immich (your family's photos)
+URL: http://{ADDRESS}:{PORT_IMMICH}
+WHY: Immich asks you to create its administrator the first time, in the browser.
+STEP: Open the address above and choose "Getting started". Create the administrator account with a strong password.
+STEP: Install the Immich app on each phone, enter the same address, sign in, and turn on backup so new photos are uploaded as they are taken.
+STEP: Keep your phone on your home Wi-Fi the first time: the first upload of a large library takes hours.

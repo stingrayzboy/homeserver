@@ -1,0 +1,4 @@
+TITLE: Finish the TV box (Kodi)
+WHY: Kodi is installed and starts with the screen; it needs to know your Jellyfin once.
+STEP: Plug a screen into this computer. Kodi starts by itself.
+STEP: In Kodi, open Add-ons, enable the Jellyfin add-on when it asks, and sign in with your Jellyfin account (Jellyfin has to be set up first).

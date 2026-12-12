@@ -69,7 +69,7 @@ test_a_container_module_is_installed_through_bootstrap_with_the_options_the_call
 }
 test_the_wizard_installs_what_was_chosen_through_the_engine_and_ends_with_where_to_go() {
   world; MACHINE=nvidia-box DI $'1 2\n\ny\n' wizard --plain; assert_rc 0   # 1 and 2 untick media and photos (media, photos and nas start ticked), leaving only the shared folders; Enter ends the list; y confirms
-  assert_out "This is what I will do"; assert_file_has "$SB/installer.log" "installer setup-nas.sh"; assert_out "Your turn"; assert_out "dominara status"
+  assert_out "This is what I will do"; assert_file_has "$SB/installer.log" "installer setup-nas.sh"; assert_out "Your turn"
 }
 test_hardware_decisions_become_settings_in_the_wizards_own_layer() {
   world; MACHINE=elitedesk-before DI $'1 2\n\ny\n' wizard --plain; assert_rc 0; assert_file_has "$HOME/.config/homeserver/wizard/host.conf" '"intel"'

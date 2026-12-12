@@ -5,7 +5,7 @@
 
 WIZ_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WIZ_QDIR="$WIZ_HERE/quadlet"; WIZ_UDIR="${HS_LC_UNITDIR:-$HOME/.config/containers/systemd}"
-WIZ_DRY=0; WIZ_YES=0; WIZ_REFUSED=0; WIZ_SETTINGS=""; WIZ_DROP=""
+WIZ_QR=1; WIZ_DRY=0; WIZ_YES=0; WIZ_REFUSED=0; WIZ_SETTINGS=""; WIZ_DROP=""
 
 wiz_emoji() { case "$1" in media) printf '🎬' ;; photos) printf '📸' ;; files) printf '☁️' ;; monitoring) printf '📈' ;; settop) printf '📺' ;; nas) printf '📁' ;; console) printf '🖥️' ;; remote) printf '🌍' ;; backup) printf '🛟' ;; *) printf '•' ;; esac; }
 # wiz_addr: this computer's address on the home network (not Podman's, Docker's or Tailscale's)
@@ -121,17 +121,19 @@ wiz_install() {
   return 0
 }
 
-# wiz_done: the end screen (the full checklist of what only a person can do arrives with the next version)
-wiz_done() {
-  local id st addr k p lines=()
-  addr="$(wiz_addr)"
-  for id in $(hs_mod_ids); do
-    hs_mod_read "$id" >/dev/null; st="$(hs_mod_state "$WIZ_QDIR" "$WIZ_UDIR" "$id")"
-    case "$st" in running|installed) ;; *) continue ;; esac
-    for k in $MOD_PORTS; do p="${!k:-}"; [ -n "$p" ] && lines+=("$(tui_emoji "$(wiz_emoji "$id")")$MOD_TITLE:  http://$addr:$p"); done
-  done
-  tui_box "Your turn" "Open these in a browser to finish setting up:" "" "${lines[@]}" "" "Come back any time:  $HS_BRAND_COMMAND status   |   $HS_BRAND_COMMAND add   |   $HS_BRAND_COMMAND remove"
+# wiz_next: "Your turn": what only you can do, with the ticks brought up to date, written to ~/SERVER-NEXT-STEPS.txt too
+wiz_next() {
+  local addr file; addr="$(wiz_addr)"
+  tui_banner "$(tui_emoji "🙋")Your turn" "what is left for you"
+  echo
+  ns_render screen "$addr"
+  if [ "$NS_ANY" = 0 ]; then tui_say "Nothing is installed yet, so there is nothing for you to do. Start with:  $HS_BRAND_COMMAND wizard"; return 0; fi
+  file="$(ns_write_file "$addr")"
+  tui_say "This list is saved in $file"
+  [ -z "$NS_FIRST_TODO_URL" ] || { [ "$WIZ_QR" = 0 ] || ns_qr "$NS_FIRST_TODO_URL"; }
+  tui_say "See it again, with the ticks brought up to date:  $HS_BRAND_COMMAND next"
 }
+wiz_done() { echo; wiz_next; }
 
 # ---- the flows -----------------------------------------------------------------------------------------------------------------------
 # wiz_pick MODE TITLE: a checklist; sets WIZ_PICKED; returns non-zero on back or quit

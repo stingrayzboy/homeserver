@@ -434,6 +434,16 @@ The command and the wizard: `brand.conf` + `lib/brand.sh`, `scripts/dominara` (d
 - **Database passwords are generated silently** (decided in section 6): the wizard sets `HS_INTERNAL_PASSWORDS=generated`, so `setup-secrets.sh` makes the Immich and Nextcloud database passwords without asking and without showing them (the summary says "generated, never shown"); only the passwords a person uses are asked. `dominara db` is the way in.
 - **Found by running it for real, fixed with tests:** (1) resetting the Nextcloud password the obvious way **broke Nextcloud**: its real runtime login is a different database user whose password it also keeps in `config.php`, and `occ` cannot be used to change that after the database already has the new password; (2) a "verify" over the loopback accepts any password; (3) `remove NAME --yes` stopped to ask a question nobody could answer; (4) test doubles that invented a user made bootstrap fail silently.
 
+## 10h. W6, as built
+
+`modules/*/next-steps.txt` (eight modules), `lib/nextsteps.sh`, `dominara next`.
+
+- **Per module** a small text file with `TITLE`, `URL`, `WHY` and numbered `STEP` lines; the address and `{PORT_...}` settings are filled in.
+- **Live ticks** where the server can tell: Jellyfin (`StartupWizardCompleted`), Immich (`isInitialized`), Nextcloud (`installed`), Grafana (health), Cockpit (the login page answers). Where it cannot (shared folders, the TV box, backups) the line says "I cannot check this one: tick it yourself": **nothing is guessed**.
+- **`dominara next`** shows only installed modules, with the ticks brought up to date, writes `~/SERVER-NEXT-STEPS.txt` (plain text, no colour codes, no secrets), and shows a **QR code** for the first open step when `qrencode` is installed (otherwise it says how to get it). The end of every install shows the same list. An empty server is told to start with the wizard.
+- **Not done:** the Tailscale step (with W2); the "what will you use to finish setup" question and the on-box browser option from the plan; a built-in QR encoder (the plan allowed `qrencode` or a tiny encoder; only `qrencode` is used, and its absence is explained); Nextcloud's check says "installed", not "the admin login works" (that needs the password, which is never kept).
+- **Run for real:** against the live VM the list matched reality (Nextcloud done; Jellyfin and Immich waiting); after completing both first-run setups through their APIs the ticks flipped to done; the QR code rendered after installing `qrencode`.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.
