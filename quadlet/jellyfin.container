@@ -5,7 +5,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Container]
-Image=docker.io/jellyfin/jellyfin:12.4
+Image=ghcr.io/jellyfin/jellyfin:12.4
 ContainerName=jellyfin
 
 # Two ports, not the host's whole network: the web UI, and UDP 7359, which lets Jellyfin apps on the LAN find

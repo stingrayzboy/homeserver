@@ -82,7 +82,7 @@ test_a_command_alone_means_found() {
 rbody() { mx "hs_receipt_body quadlet $UD $1 ${2:-installer}"; }
 test_a_receipt_names_what_is_installed_and_nothing_else() {
   setup; world; have jellyfin; mkdir -p "$HOME/homeserver/media/movies"; rbody media
-  assert_out "MODULE=media"; assert_out "SOURCE=installer"; assert_out 'UNITS="jellyfin"'; assert_out 'IMAGES="docker.io/jellyfin/jellyfin:'; assert_out "FOLDERS=\"$HOME/homeserver/media/movies\""
+  assert_out "MODULE=media"; assert_out "SOURCE=installer"; assert_out 'UNITS="jellyfin"'; assert_out 'IMAGES="ghcr.io/jellyfin/jellyfin:'; assert_out "FOLDERS=\"$HOME/homeserver/media/movies\""
   assert_out 'DROPINS=""'; assert_out 'SECRET_FILES=""'; assert_out 'PACKAGES_UNPROVEN=""'
 }
 test_a_receipt_lists_a_generated_drop_in_but_not_one_the_person_wrote() {
