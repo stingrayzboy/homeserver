@@ -22,13 +22,23 @@ Your **movies, photos and files on a used mini PC you own**, reachable from any 
 
 > ⭐ **If this saves you an afternoon, please [star the repo](https://github.com/stingrayzboy/homeserver)**: it is how other people find it. 🤝 **It is community-run and open source only, and it gets better when more people try it.** Hardware we have not tried, a bug, a clearer sentence, a new module: see [**Contributing**](#-help-make-it-better) below.
 
+## ⚡ Install in one line
+
+On a fresh **Ubuntu Server 26.04 LTS** (x86 mini PC, 8 GB of RAM or more, wired Ethernet), as your normal user:
+
+```bash
+wget -O- https://raw.githubusercontent.com/stingrayzboy/homeserver/main/install.sh | bash
+```
+
+It downloads the **latest release** from the [Releases page](https://github.com/stingrayzboy/homeserver/releases), prints its checksum (and checks it against the release's `SHA256SUMS` when the release has one), never touches a folder it did not make, puts the `dominara` command on your PATH and starts the guided setup, which **changes nothing until you say yes at the end**. Prefer to read it first? `wget -O install.sh https://raw.githubusercontent.com/stingrayzboy/homeserver/main/install.sh`, `less install.sh`, then `bash install.sh`. To pin a release: `bash install.sh --version v2.0`.
+
 **Time:** about 15 minutes after Ubuntu is installed, plus about 7 GB of downloads. **Status:** running on my own mini PC; installed from a blank Ubuntu on fresh VMs many times. **Honest limits:** [read them](#-honest-limits) before you trust it with anything you care about.
 
 ## 🚀 Install
 
 **1. Install Ubuntu Server 26.04 LTS** on a used mini PC (x86, 8 GB of RAM or more, an SSD of 256 GB or more, wired Ethernet). Write the ISO to a USB stick (balenaEtcher), boot from it, choose the minimal install, tick **Install OpenSSH server**, and **on the storage screen set `ubuntu-lv` to the maximum size** (the default leaves half the disk unused; `dominara` checks this and tells you how to fix it). Give the server a **DHCP reservation** on your router, then `ssh <user>@<server-ip>`.
 
-**2. Get the tools and start the wizard** (on the server):
+**2. Get the tools and start the wizard** (on the server). If you did not use the one-line install above:
 
 ```bash
 sudo apt update && sudo apt install -y git
@@ -36,17 +46,6 @@ git clone https://github.com/stingrayzboy/homeserver.git ~/homeserver-config && 
 scripts/install-command.sh && ~/.local/bin/dominara
 ```
 
-<details>
-<summary>The one-line installer (when a release is published)</summary>
-
-Each release carries an installer that downloads that exact release, **checks it against its checksum**, refuses anything that does not match, never touches a folder it did not make, and starts the wizard:
-
-```bash
-wget -qO- https://github.com/stingrayzboy/homeserver/releases/download/v<version>/install.sh | bash
-```
-
-Prefer to read it first? `wget -O install.sh <the same address>; less install.sh; bash install.sh`. Releases are made with `scripts/make-release.sh` and published by a person; none is published yet, which is why step 2 above uses `git clone`.
-</details>
 
 **3. Answer the questions.** The wizard looks at your computer (memory, disk, graphics, network, ports) and says what that means in plain words, asks what you want the server to do (movies, photos, files, shared folders, TV box, charts, web console, backups, remote access), shows **the plan** (what will be installed, where, how much memory, and the administrator steps), and **does nothing until you say yes**. Then it installs, and ends with **"Your turn"**: the few things only you can do in a browser or on a phone, with a tick that turns green when the server sees you did them.
 

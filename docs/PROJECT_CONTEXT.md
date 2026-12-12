@@ -364,7 +364,7 @@ Full design and, per phase, what was actually built: **`docs/WIZARD_PLAN.md`** (
 | 31 | The hardware step is a probe (facts) plus rules (decisions with reasons), tested against saved machines; a new rule needs a new fixture | Rules are only trustworthy if they ran against a machine that is not this one | W4 |
 | 32 | The databases' passwords are generated silently, with `dominara db` as the way in | Nobody should invent or remember them, and nobody must be locked out | owner, W5 |
 | 33 | Anything that may be unknown is shown as unknown ("I cannot check this one"), never guessed | A wrong tick or a guessed hardware fact is worse than an honest gap | W4, W6 |
-| 34 | The installer verifies a pinned release's checksum, never touches a folder it did not make, and publishing a release is a person's act | Trust is the product; the tooling must not publish for itself | W7 |
+| 34 | The installer installs the latest release published on the Releases page (nothing else has to be uploaded), verifies it against `SHA256SUMS` when the release has one and always prints the checksum, never touches a folder it did not make, and publishing a release is a person's act | Trust is the product; the tooling must not publish for itself, and the owner wants a release made in the GitHub UI to be picked up automatically | W7, owner |
 | 35 | Remote access is explained on its own screen, defaults to no, signs in with the phone, and never stores a key | It changes who can reach the server | owner, W2 |
 | 36 | The README leads with the wizard and the management commands and asks for stars and contributions | The owner's direction, 12 Dec 2026 | owner |
 

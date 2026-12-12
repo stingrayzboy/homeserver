@@ -3,6 +3,8 @@
 #   scripts/make-release.sh                 make release VERSION (the VERSION file) into ./release/
 #   scripts/make-release.sh --out DIR       put it in DIR
 #   scripts/make-release.sh --source DIR    take the files from DIR instead of from git (tests)
+# You do not need this to publish: creating a release on the project's Releases page is enough, and the installer picks up the latest one by itself
+# (it downloads GitHub's own archive of the tagged files). Use this when you also want a checksum file the installer can verify the download against.
 # Then, to publish it (a person decides, and does this):
 #   gh release create vVERSION release/homeserver-VERSION.tar.gz release/SHA256SUMS release/install.sh --title "VERSION" --notes-file NOTES.md
 # The one-liner for that release is then:  wget -qO- https://github.com/OWNER/REPO/releases/download/vVERSION/install.sh | bash
@@ -18,9 +20,8 @@ mkdir -p "$out"; stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/homeserver-$version"
 if [ -n "$src" ]; then (cd "$src" && tar --exclude=.git --exclude=release -cf - .) | tar -xf - -C "$stage/homeserver-$version"
 else (cd "$root" && git ls-files -z | tar --null -T - -cf -) | tar -xf - -C "$stage/homeserver-$version"; fi
-# the installer inside the release carries its own version, so a downloaded copy installs the release it came with
-sed "s/^RELEASE_VERSION=.*/RELEASE_VERSION=\"$version\"/" "$stage/homeserver-$version/install.sh" > "$out/install.sh"; chmod +x "$out/install.sh"
-cp "$out/install.sh" "$stage/homeserver-$version/install.sh"
+# the installer follows the latest release on the Releases page by itself, so it is copied as it is
+cp "$stage/homeserver-$version/install.sh" "$out/install.sh"; chmod +x "$out/install.sh"
 tar -C "$stage" -czf "$out/homeserver-$version.tar.gz" "homeserver-$version"
 ( cd "$out" && sha256sum "homeserver-$version.tar.gz" install.sh > SHA256SUMS )
 echo "Made release $version in $out:"; for f in "$out"/*; do echo "  $(basename "$f")  $(wc -c < "$f" | tr -d ' ') bytes"; done
