@@ -26,7 +26,9 @@ for f in "${files[@]}"; do
 done
 echo; echo "passed $tp, failed $tf, skipped $ts"
 if [ "$cov" = 1 ]; then
-  unset BASH_ENV; echo; echo "== line coverage (approximate; traces in $HS_COV_DIR)"
+  unset BASH_ENV; echo; echo "== line coverage (approximate)"
   bash "$here/coverage.sh" "$HS_COV_DIR" $covlines || true
+  # the traces are hundreds of megabytes: they go once reported (HS_KEEP_COV=1 keeps them in $HS_COV_DIR to look at)
+  if [ "${HS_KEEP_COV:-0}" = 1 ]; then echo "(traces kept in $HS_COV_DIR)"; else rm -rf "$HS_COV_DIR"; fi
 fi
 [ "$tf" = 0 ] || { echo "failing files: ${bad[*]}"; exit 1; }
