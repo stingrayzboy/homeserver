@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do
     -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;; *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;; esac; shift
 done
 base="${src:-$root}"
-version="$(tr -d ' \n' < "$base/VERSION")"; [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]] || { echo "VERSION must look like 1.2.3 (it is: $version)" >&2; exit 1; }
+version="$(tr -d ' \n' < "$base/VERSION")"; [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?([-.][A-Za-z0-9.]+)?$ ]] || { echo "VERSION must look like 2.0 or 1.2.3 (it is: $version)" >&2; exit 1; }
 mkdir -p "$out"; stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/homeserver-$version"
 if [ -n "$src" ]; then (cd "$src" && tar --exclude=.git --exclude=release -cf - .) | tar -xf - -C "$stage/homeserver-$version"
