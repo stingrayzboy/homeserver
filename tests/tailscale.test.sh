@@ -48,6 +48,12 @@ test_removal_refuses_to_cut_the_connection_you_are_using_and_changes_nothing() {
   assert_not_contains "$(cat "$SB/cmds.log")" "tailscale logout"; [ "$(cat "$SB/ts-state")" = Running ] || _fail "it signed out"
   run env SSH_CONNECTION="100.100.7.9 51234 100.64.0.5 22" bash "$FAKE/scripts/module.sh" remove remote --yes --allow-disconnect --units "$FAKE/quadlet" --installed "$UD"; assert_rc 0; assert_out "this connection will end"; assert_contains "$(cat "$SB/cmds.log")" "tailscale logout"
 }
+test_removal_works_with_no_ssh_session_at_all_as_at_the_machines_own_keyboard() {
+  # found by CI: the variable is simply not there, and an unset variable used to stop the removal
+  ts; sys_install remote; sys_pre remote ""; adopt_as installer
+  run env -u SSH_CONNECTION bash "$FAKE/scripts/module.sh" remove remote --yes --units "$FAKE/quadlet" --installed "$UD"; assert_rc 0; assert_not_out "STOPPED"; assert_not_contains "$E" "unbound variable"
+  run env -u SSH_CONNECTION bash "$FAKE/scripts/module.sh" remove remote --dry-run --units "$FAKE/quadlet" --installed "$UD"; assert_not_contains "$E" "unbound variable"
+}
 test_a_connection_from_the_home_network_is_not_mistaken_for_tailscale() {
   ts; sys_install remote; sys_pre remote ""; adopt_as installer
   run env SSH_CONNECTION="192.168.1.20 51234 192.168.1.50 22" bash "$FAKE/scripts/module.sh" remove remote --yes --units "$FAKE/quadlet" --installed "$UD"; assert_rc 0; assert_not_out "STOPPED"
