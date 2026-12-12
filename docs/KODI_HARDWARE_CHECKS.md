@@ -8,7 +8,7 @@ Hardware: HP EliteDesk 800 G4 Mini, i5-8500T (Intel UHD 630), 8 GB RAM, Ubuntu S
 | Check | Result |
 |---|---|
 | Containers after a reboot | All 13 running; 11 healthy (loki and alloy have no health check, as expected) |
-| Jellyfin | `/health` answers 200; image `jellyfin/jellyfin:12.4`; mounts `/config`, `/cache`, `/media` |
+| Jellyfin | `/health` answers 200; image `ghcr.io/jellyfin/jellyfin:12.4`; mounts `/config`, `/cache`, `/media` |
 | Memory | 7.2 GB total, 2.3 GB used, **4.9 GB available** before Kodi (Kodi needs about 0.5 GB) |
 | Disk | 437 GB, 64% used, 151 GB free |
 | Temperatures at idle, 2 minutes after boot | 30, 40, 45 and 60 degrees C (four thermal zones); baseline for the playback checks |

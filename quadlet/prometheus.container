@@ -5,7 +5,7 @@ After=network-online.target node-exporter.service
 Requires=node-exporter.service
 
 [Container]
-Image=docker.io/prom/prometheus:v3.2.1
+Image=quay.io/prometheus/prometheus:v3.2.1
 ContainerName=prometheus
 
 # Stays on the host network ON PURPOSE: it scrapes the SMART exporter, which listens only on the host's
