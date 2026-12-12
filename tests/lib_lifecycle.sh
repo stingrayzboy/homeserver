@@ -57,13 +57,22 @@ units() { ls "$UD" | grep -v '\.d$' | LC_ALL=C sort | tr '\n' ' '; }
 # ---- system modules: a pretend root for /etc and /usr/local, sudo, apt-get, userdel and accounts, all logged to $SB/cmds.log ----
 lc_sys_world() {
   lc_world; SR="$HS_LC_SYSROOT"; : > "$SB/users"; : > "$SB/cmds.log"
-  stub sudo 'echo "sudo $*" >> "$SB/cmds.log"; case "$1" in -n|-v) exit 0 ;; esac; exec "$@"'
+  stub sudo 'echo "sudo $*" >> "$SB/cmds.log"; case "$1" in -n|-v) exit 0 ;; esac; while :; do case "${1:-}" in *=*) export "$1"; shift ;; *) break ;; esac; done; exec "$@"'
   stub id 'case "${1:-}" in "") /usr/bin/id ;; -*) /usr/bin/id "$@" ;; *) grep -qxF "$1" "$SB/users" ;; esac'
   stub userdel 'echo "userdel $*" >> "$SB/cmds.log"; u="${@: -1}"; grep -vxF "$u" "$SB/users" > "$SB/u.new"; mv "$SB/u.new" "$SB/users"'
   stub apt-get 'echo "apt-get $*" >> "$SB/cmds.log"; v=""; for a in "$@"; do case "$a" in remove|purge|autoremove) v="$a" ;; -*) ;; *) [ -z "$v" ] || { grep -vxF "$a" "$SB/pkgs" > "$SB/p.new"; mv "$SB/p.new" "$SB/pkgs"; } ;; esac; done; exit 0'
   # systemctl: the machine's own units are the ones named in $SB/sysunits
   stub systemctl 'echo "systemctl $*" >> "$SB/cmds.log"; case "$*" in *" cat "*|cat\ *) u="${@: -1}"; grep -qxF "$u" "$SB/sysunits"; exit $? ;; esac; case "$*" in *" stop "*|*"disable --now"*) u="${@: -1}"; grep -vxF "$u" "$SB/active" > "$SB/a.new"; mv "$SB/a.new" "$SB/active"; exit 0 ;; esac; case "$*" in *is-active*) u="${@: -1}"; grep -qxF "$u" "$SB/active"; exit $? ;; esac; exit 0'
   : > "$SB/sysunits"
+  # tailscale keeps its state in $SB/ts-state (Running, NeedsLogin, Stopped); every call is logged
+  : > "$SB/ts-state"
+  stub tailscale 'echo "tailscale $*" >> "$SB/cmds.log"; st="$(cat "$SB/ts-state")"
+    case "$1" in
+      up) echo Running > "$SB/ts-state"; echo "To authenticate, visit: https://login.tailscale.com/a/abc123" ;;
+      logout) echo NeedsLogin > "$SB/ts-state" ;; down) echo Stopped > "$SB/ts-state" ;;
+      status) case "$2" in --json) printf "{\n  \"BackendState\": \"%s\",\n  \"Self\": {\"DNSName\": \"homebox.tail1234.ts.net.\"}\n}\n" "${st:-NeedsLogin}" ;; esac ;;
+      ip) [ "$st" = Running ] && echo 100.64.0.5 || exit 1 ;;
+    esac; exit 0'
 }
 # sys_put PATH [TEXT]: a file in the pretend root
 sys_put() { mkdir -p "$(dirname "$SR$1")"; printf '%s\n' "${2:-x}" > "$SR$1"; }
@@ -76,6 +85,7 @@ sys_install() {
       nas) printf '%s\n' samba smbclient smartmontools >> "$SB/pkgs"; sys_put /etc/samba/smb.conf "[Movies]"; sys_put /etc/samba/smb.conf.before-homeserver "[global]"; printf '%s\n' smbd.service nmbd.service smartmontools.service >> "$SB/sysunits"; echo smbd.service >> "$SB/active" ;;
       console) printf '%s\n' cockpit cockpit-podman cockpit-storaged cockpit-packagekit >> "$SB/pkgs"; sys_put /etc/systemd/system/cockpit.socket.d/listen.conf; sys_put /etc/cockpit/cockpit.conf; echo cockpit.socket >> "$SB/sysunits"; echo cockpit.socket >> "$SB/active" ;;
       settop) printf '%s\n' kodi xorg xinit alsa-utils evtest vainfo >> "$SB/pkgs"; sys_put /etc/systemd/system/kodi-appliance.service; sys_put /usr/local/lib/kodi-appliance/run-kodi; sys_put /etc/kodi-appliance/x.conf; sys_put /etc/default/kodi-appliance; sys_put /etc/sudoers.d/kodi-debug; echo kodi >> "$SB/users"; mkdir -p "$SR/home-kodi"; echo kodi-appliance.service >> "$SB/sysunits"; echo kodi-appliance.service >> "$SB/active" ;;
+      remote) printf '%s\n' tailscale tailscale-archive-keyring >> "$SB/pkgs"; sys_put /etc/apt/sources.list.d/tailscale.list; sys_put /etc/apt/keyrings/tailscale-archive-keyring.gpg; echo tailscaled.service >> "$SB/sysunits"; echo tailscaled.service >> "$SB/active"; echo Running > "$SB/ts-state" ;;
       backup) echo restic >> "$SB/pkgs"; sys_put /usr/local/sbin/homeserver-host-snapshot; sys_put /etc/systemd/system/homeserver-host-snapshot.service; sys_put /etc/systemd/system/homeserver-host-snapshot.timer; echo homeserver-host-snapshot.timer >> "$SB/sysunits"
         mkdir -p "$HOME/.config/systemd/user" "$HOME/homelab/backup" "$HOME/backup-host" "$HOME/homeserver/appdata/backup"; for p in homeserver-backup.service homeserver-backup.timer homeserver-backup-verify.service homeserver-backup-verify.timer; do echo x > "$HOME/.config/systemd/user/$p"; done
         echo b > "$HOME/homelab/backup/backup.sh"; echo snap > "$HOME/backup-host/etc.tar"; echo "pw-not-a-real-one" > "$HOME/homeserver/appdata/backup/restic-password" ;;

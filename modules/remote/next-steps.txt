@@ -1,0 +1,6 @@
+TITLE: Finish remote access (Tailscale)
+WHY: Tailscale links your own devices privately, so your phone can open the server from anywhere. This computer is signed in; your other devices still need the app.
+STEP: On each phone or laptop that should reach the server, install the Tailscale app and sign in to the SAME account you used here.
+STEP: Then open the services at this computer's Tailscale address, for example http://{TAILSCALE_ADDRESS}:{PORT_JELLYFIN} for Jellyfin.
+STEP: Tailscale keys expire about every 6 months: you will need to sign this computer in again then (the app tells you).
+STEP: If you ever stop using it, take it off cleanly with  dominara remove remote  and then delete this computer from https://login.tailscale.com/admin/machines

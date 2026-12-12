@@ -20,6 +20,8 @@ ns_check() {
                 case "$body" in *'"database": "ok"'*|*'"database":"ok"'*) echo done ;; *) echo todo ;; esac ;;
     console)    code="$(curl -s -k -m 4 -o /dev/null -w '%{http_code}' "https://127.0.0.1:9091/" 2>/dev/null)"
                 case "$code" in 200|301|302) echo done ;; 000|"") echo unknown ;; *) echo todo ;; esac ;;
+    remote)     command -v tailscale >/dev/null 2>&1 || { echo unknown; return 0; }
+                case "$(tailscale status --json 2>/dev/null | grep -o '"BackendState": *"[A-Za-z]*"' | head -1)" in *Running*) echo done ;; *) echo todo ;; esac ;;
     *)          echo unknown ;;
   esac
 }
@@ -28,6 +30,7 @@ ns_check() {
 ns_subst() {
   local t="$1" a="$2" k v
   t="${t//\{ADDRESS\}/$a}"
+  case "$t" in *"{TAILSCALE_ADDRESS}"*) t="${t//\{TAILSCALE_ADDRESS\}/$(tailscale ip -4 2>/dev/null | head -1)}" ;; esac
   for k in $(printf '%s' "$t" | grep -o '{PORT_[A-Z_]*}' | sort -u | tr -d '{}'); do v="${!k:-}"; [ -z "$v" ] || t="${t//\{$k\}/$v}"; done
   printf '%s' "$t"
 }

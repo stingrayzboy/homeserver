@@ -177,6 +177,45 @@ _lc_system_steps() {
   return 0
 }
 
+# ---- remote access (Tailscale): the order matters (docs/WIZARD_PLAN.md section 8.4) ----
+# _lc_remote_before DRY: 1 refuse to cut the person's own connection, 2 sign out and turn it off (so this machine's key stops working),
+# 3 hand every service that listens only on the Tailscale address back to the home network (or the next bootstrap would stop with "no Tailscale address").
+# Sets LC_TS_NAME and LC_TS_ADDR (read before signing out) for the instruction at the end. Returns 1 to stop the whole removal.
+_lc_remote_before() {
+  local dry="$1" from k src v srcvar filevar
+  LC_TS_NAME=""; LC_TS_ADDR=""
+  _lc_have tailscale || return 0
+  LC_TS_NAME="$(tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*: *"\(.*\)"/\1/; s/\.$//')"
+  LC_TS_ADDR="$(tailscale ip -4 2>/dev/null | head -1)"
+  # 1. connected through it right now? removing it would cut that very connection
+  from="${SSH_CONNECTION%% *}"
+  case "$from" in 100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*)
+    if [ "${LC_ALLOW_CUT:-0}" != 1 ]; then
+      _lc_say "STOPPED: you are connected to this computer through Tailscale ($from). Removing it would cut this connection and you could not finish."
+      _lc_say "Run this from your home network or at the computer itself, or add --allow-disconnect if you know what you are doing. Nothing was changed."
+      return 1
+    fi
+    _lc_say "WARNING: you are connected through Tailscale; this connection will end." ;;
+  esac
+  # 2. sign out first, then turn it off: the machine's key stops working
+  _lc_act "$dry" "sign this computer out of your Tailscale account (tailscale logout) (needs administrator rights)" _lc_sudo tailscale logout
+  _lc_act "$dry" "turn Tailscale off (tailscale down) (needs administrator rights)" _lc_sudo tailscale down
+  # 3. services that listen only on the Tailscale address
+  hs_config_load network >/dev/null 2>&1 || true
+  for k in $(compgen -A variable EXPOSE_); do
+    v="${!k:-}"; [ "$v" = tailscale ] || continue
+    srcvar="HS_CFG_SRC_$k"; filevar="HS_CFG_FILE_$k"; src="${!srcvar:-}"
+    if [ "$src" = wizard ]; then _lc_act "$dry" "put $k back on the home network (it was set to tailscale)" hs_wizard_set network "$k" lan
+    else _lc_say "NOTE: your own settings set $k=tailscale (${!filevar:-the environment}). Change it to lan or localhost there (I never edit your files), or the next bootstrap.sh will stop with 'no Tailscale address'."; fi
+  done
+  return 0
+}
+# _lc_remote_after: the one step only the person can do
+_lc_remote_after() {
+  local dry="$1"; [ "$dry" = 0 ] || return 0
+  [ -z "$LC_TS_NAME$LC_TS_ADDR" ] || _lc_say "NOW, ONE STEP ONLY YOU CAN DO: this computer ($LC_TS_NAME, $LC_TS_ADDR) is signed out, but its entry stays in your Tailscale account until you delete it. Open https://login.tailscale.com/admin/machines, find it, and choose Delete."
+}
+
 # hs_lc_remove QDIR ID MODE DRY: the removal. MODE=keep|delete. Returns 1 if something was left behind.
 # Extra inputs (variables): LC_COPY_TO (copy the data there first, delete mode only).
 hs_lc_remove() {
@@ -185,6 +224,8 @@ hs_lc_remove() {
   hs_mod_read "$id" || return 1
   LC_QDIR="$qdir"
   hs_lc_facts "$qdir" "$id"
+  # remote access has its own opening steps (sign out first): a refusal stops everything before anything is written
+  [ "$id" != remote ] || _lc_remote_before "$dry" || return 1
   marker="$(hs_lc_marker "$id")"
   if [ -f "$marker" ]; then   # an earlier removal was interrupted: use what it recorded too
     LC_UNITS="$(printf '%s\n' $LC_UNITS $(sed -n 's/^UNITS="\(.*\)"/\1/p' "$marker") | sort -u | tr '\n' ' ' | sed 's/ $//')"
@@ -242,6 +283,7 @@ hs_lc_remove() {
   fi
   # 6b. a system module: its services, root-owned files, packages and accounts
   if [ "$MOD_KIND" = system ]; then _lc_system_steps "$id" "$mode" "$dry"; [ "${LC_SYS_LEFT:-0}" = 0 ] || left=1; fi
+  [ "$id" != remote ] || _lc_remote_after "$dry"
   # 7. the wizard's choice: take this module's services out, so the next bootstrap.sh does not put them back
   if [ -z "$MOD_UNITS" ]; then :
   elif [ "$HS_CFG_SRC_SERVICES_ENABLED" = default ] || [ "$HS_CFG_SRC_SERVICES_ENABLED" = wizard ]; then
