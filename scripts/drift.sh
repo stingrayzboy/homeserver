@@ -37,8 +37,7 @@ rdir=$(ssh "$HOST" 'mktemp -d')
 tar -cf - lib config/*.example.conf quadlet systemd-user monitoring/prometheus.yml monitoring/loki-config.yml scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
   || echo "(could not send the renderer to the server: the drop-in check will say so)" >&2
 . lib/modules.sh
-srv_enabled=$(ssh "$HOST" "bash $rdir/scripts/config.sh get SERVICES_ENABLED" 2>/dev/null || true)
-if [ -n "$srv_enabled" ]; then wanted=" $(hs_services_closure quadlet "$srv_enabled" | tr '\n' ' ')"
+if srv_enabled=$(ssh "$HOST" "bash $rdir/scripts/config.sh get SERVICES_ENABLED" 2>/dev/null); then wanted=" $(hs_services_closure quadlet "$srv_enabled" | tr '\n' ' ')"   # an empty answer is real: no service is chosen
 else wanted=" $(hs_units_in quadlet | tr '\n' ' ')"; srv_note="could not read the server's settings, so every unit in git is expected"; fi
 
 # ---- 1. container units -------------------------------------------------------------------------------------------

@@ -94,7 +94,7 @@ test_only_generated_files_are_ever_touched() {
 # ---- what is refused ----
 test_an_unknown_or_empty_service_list_is_refused_before_anything_is_written() {
   require_linux || return 0; setup; usercfg services 'SERVICES_ENABLED="jellyfin plex"'; rn apply; assert_rc 1; assert_err 'SERVICES_ENABLED lists "plex", which is not a service'; assert_eq "" "$(files_in_dest)"
-  usercfg services 'SERVICES_ENABLED='; rn apply; assert_rc 1; assert_err "SERVICES_ENABLED is empty"
+  usercfg services 'SERVICES_ENABLED='; rn apply; assert_rc 0; assert_eq "" "$(files_in_dest)" "an empty choice is a valid state (everything was removed): nothing to render"
   usercfg services 'UPDATE_UNITS="plex"'; rn apply; assert_rc 1; assert_err 'UPDATE_UNITS lists "plex"'
 }
 test_a_mistake_in_a_limit_names_the_file_and_line() {

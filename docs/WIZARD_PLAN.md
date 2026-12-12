@@ -376,6 +376,17 @@ W0 (modules and inventory) is in this repository. What it does, and where it dif
 - **`drift.sh`** asks the server for its own `SERVICES_ENABLED` and expects those units (and files that belong to them) only; `check.sh` and `render-units.sh` already followed it.
 - **Receipts** are written by `bootstrap.sh` (live runs only, `SOURCE=installer`) and by `module.sh adopt` (`SOURCE=inferred`, with `PACKAGES_UNPROVEN`, which removal will ask about). **Differences from the plan:** a receipt records what is there when it is written; it does not yet record which folders the installer itself created (that arrives with the install engine in W1, which is also where "what existed before" is captured properly). `--answers FILE` was not needed: the choice is the wizard settings layer, written by `module.sh select`.
 
+## 10c. W1, as built
+
+W1 (the lifecycle engine) is built for the **container modules** (media, photos, files, monitoring); the system modules (the TV box, shared folders, the web console, backup) and Tailscale follow in W1b and W2.
+
+- `scripts/module.sh remove | install | repair`, over `lib/lifecycle.sh`. `remove` shows **the plan first, always**; keeps the data by default; `--delete-data` needs a typed confirmation (`--confirm-delete ID`, or typing the name at a terminal); `--copy-to DIR` copies the data first and stops if the copy is not complete; `--dry-run`; `--all` (dependents first); `--forget` (with `--all`, also forgets the receipts and the wizard's choice).
+- **Removal is an ordered list of steps that are each safe to repeat:** stop, containers, generated drop-ins (one a person wrote is kept unless the data is being deleted too), unit files and the network files nothing else uses, images and the older layers left by updates, podman networks, the wizard's choice (so the next `bootstrap.sh` does not bring the module back), the configuration copies, the data (keep or delete), the receipt. It records what it knew in a marker first, so an interrupted removal is finished by running it again even after the unit files are gone.
+- **Sharing is counted from the installed unit files**, comparing images by repository and tag (the two Valkey services spell the same image differently, one with a digest). A shared image is kept until its last user goes.
+- **Safety rules, all tested:** only paths a manifest names, inside `~/homeserver` or `~/homelab`; a link or a mount point at or under a data folder is left alone; media folders are kept while the shared-folders module is installed; a module another installed module needs is refused; the person's own `SERVICES_ENABLED` is never overwritten (they are told). A static test requires every folder a module's units mount to appear in its manifest, so a mount added later cannot silently escape removal.
+- **Manifests gained** `DATA_PATHS`, `CONFIG_PATHS` and `SHARED_WITH` (Jellyfin's config in `~/homeserver/jellyfin` and Alloy's data folder were missing from the inventory until this work).
+- **Differences from the plan:** `install` and `repair` are thin: they work out "what is installed plus these", store it in the wizard's layer and run `bootstrap.sh`, which is already the idempotent installer. An empty choice is a valid state (everything removed): `check.sh` says so and `bootstrap.sh` refuses to run with nothing chosen.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.

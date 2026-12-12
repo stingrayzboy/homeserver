@@ -146,9 +146,11 @@ hs_services_validate() {
   local qdir="$1" known w bad=0; known="$(hs_units_in "$qdir" | tr '\n' ' ')"
   for w in ${SERVICES_ENABLED:-}; do _hs_words_have "$known" "$w" || { echo "config: SERVICES_ENABLED lists \"$w\", which is not a service (known: ${known% })" >&2; bad=1; }; done
   for w in ${UPDATE_UNITS:-}; do _hs_words_have "$known" "$w" || { echo "config: UPDATE_UNITS lists \"$w\", which is not a service (known: ${known% })" >&2; bad=1; }; done
-  [ -n "${SERVICES_ENABLED:-}" ] || { echo "config: SERVICES_ENABLED is empty: nothing would be started" >&2; bad=1; }
   return $bad
 }
+
+# hs_services_require: bootstrap.sh needs at least one service chosen (an empty choice is a valid state, after everything was removed, but there is nothing to install)
+hs_services_require() { [ -n "${SERVICES_ENABLED:-}" ] || { echo "config: no service is chosen, so there is nothing to install. Choose one with: scripts/module.sh select <module>   (scripts/module.sh list shows them)" >&2; return 1; }; }
 
 # hs_services_closure QDIR WORDS: the services and everything they Require= (their database, their cache), one per line, each once
 hs_services_closure() {

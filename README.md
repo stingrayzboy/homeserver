@@ -124,7 +124,18 @@ scripts/bootstrap.sh
 scripts/module.sh status               # what is installed and running, per module
 ```
 
-`select --clear` goes back to every module. Choosing fewer **never removes** anything that is already installed. Removing a module cleanly is a separate, asked-for step that is still to come (see [`docs/WIZARD_PLAN.md`](docs/WIZARD_PLAN.md)). `scripts/module.sh adopt` records what a server built the README way contains, as receipts.
+`select --clear` goes back to every module. Choosing fewer **never removes** anything that is already installed. `scripts/module.sh adopt` records what a server built the README way contains, as receipts.
+
+### Taking a module off the server
+
+```bash
+scripts/module.sh remove photos --dry-run     # the plan: every step, nothing changed
+scripts/module.sh remove photos --yes         # remove it, KEEP your photos and passwords
+scripts/module.sh remove photos --delete-data --confirm-delete photos --yes   # remove it and DELETE its data
+scripts/module.sh remove --all --yes          # every module, the ones that need others first
+```
+
+Removal stops the containers, takes out the unit files and generated drop-ins, removes the images (and old image layers) that no other installed module uses, removes the module's network, and takes the module out of what bootstrap installs, so it does not come back. **Your data is kept unless you ask for it to be deleted**, deleting needs the module's name typed (or `--confirm-delete`), `--copy-to DIR` makes a checked copy first, and links and mounted drives are never followed. If it is interrupted, run the same command again. `scripts/module.sh install photos` adds a module back, and picks up the data that was kept.
 
 ## ➕ Extras (all optional, each a short copy-paste block)
 
