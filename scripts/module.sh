@@ -70,6 +70,15 @@ choose() {
     hs_mod_read "$id"; if [ "$MOD_KIND" = container ]; then words="$words $MOD_UNITS"; else sysnote="$sysnote $id"; fi
   done
   words="${words# }"
+  # units the hardware step said to leave out: only ones a module declares optional can be dropped
+  if [ -n "${HS_DROP_UNITS:-}" ]; then
+    local kept="" u o
+    for u in $words; do
+      o=0; for id in $all_ids; do hs_mod_read "$id"; case " $MOD_OPTIONAL_UNITS " in *" $u "*) case " $HS_DROP_UNITS " in *" $u "*) o=1 ;; esac ;; esac; done
+      [ "$o" = 1 ] || kept="$kept $u"
+    done
+    words="${kept# }"
+  fi
 }
 # store_choice: write the wizard's layer for $words (nothing when it is the default); refuses to pretend if the person's own files decide
 store_choice() {

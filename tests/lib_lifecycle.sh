@@ -58,7 +58,7 @@ units() { ls "$UD" | grep -v '\.d$' | LC_ALL=C sort | tr '\n' ' '; }
 lc_sys_world() {
   lc_world; SR="$HS_LC_SYSROOT"; : > "$SB/users"; : > "$SB/cmds.log"
   stub sudo 'echo "sudo $*" >> "$SB/cmds.log"; case "$1" in -n|-v) exit 0 ;; esac; exec "$@"'
-  stub id 'case "${1:-}" in -u) echo 1000 ;; -un) echo tester ;; "") echo "uid=1000(tester)" ;; *) grep -qxF "$1" "$SB/users" ;; esac'
+  stub id 'case "${1:-}" in "") /usr/bin/id ;; -*) /usr/bin/id "$@" ;; *) grep -qxF "$1" "$SB/users" ;; esac'
   stub userdel 'echo "userdel $*" >> "$SB/cmds.log"; u="${@: -1}"; grep -vxF "$u" "$SB/users" > "$SB/u.new"; mv "$SB/u.new" "$SB/users"'
   stub apt-get 'echo "apt-get $*" >> "$SB/cmds.log"; v=""; for a in "$@"; do case "$a" in remove|purge|autoremove) v="$a" ;; -*) ;; *) [ -z "$v" ] || { grep -vxF "$a" "$SB/pkgs" > "$SB/p.new"; mv "$SB/p.new" "$SB/pkgs"; } ;; esac; done; exit 0'
   # systemctl: the machine's own units are the ones named in $SB/sysunits

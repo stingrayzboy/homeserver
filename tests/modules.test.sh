@@ -64,8 +64,11 @@ state() { mx "hs_mod_state quadlet $UD $1"; }
 test_a_container_module_is_absent_running_stopped_or_partial() {
   setup; world; state media; assert_eq absent "$O"
   have jellyfin; state media; assert_eq stopped "$O"; run_units jellyfin; state media; assert_eq running "$O"
-  have immich-server; run_units immich-server; state photos; assert_eq partial "$O" "the machine learning unit is missing"
-  have immich-machine-learning; state photos; assert_eq partial "$O" "installed but one is not running"; run_units immich-machine-learning; state photos; assert_eq running "$O"
+  have prometheus; run_units prometheus; state monitoring; assert_eq partial "$O" "the other units are missing"
+  have grafana loki alloy; state monitoring; assert_eq partial "$O" "installed but some are not running"; run_units grafana loki alloy; state monitoring; assert_eq running "$O"
+  # the photo recognition is optional: a photos module without it is whole, not partial
+  have immich-server; run_units immich-server; state photos; assert_eq running "$O" "optional unit left out on purpose"
+  have immich-machine-learning; state photos; assert_eq partial "$O" "once present it must run too"; run_units immich-machine-learning; state photos; assert_eq running "$O"
 }
 test_a_system_module_is_found_when_only_its_package_is_there_and_installed_when_our_files_are() {
   setup; world; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"

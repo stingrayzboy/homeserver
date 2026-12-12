@@ -180,7 +180,7 @@ test_install_refuses_a_system_module_and_the_persons_own_choice() {
 }
 test_repair_installs_again_what_is_partial_and_does_nothing_when_all_is_well() {
   lc_world; printf '#!/usr/bin/env bash\necho "bootstrap $*" >> "$CALLS"\n' > "$FAKE/scripts/bootstrap.sh"; chmod +x "$FAKE/scripts/bootstrap.sh"
-  mod repair; assert_rc 0; assert_out "Nothing needs repairing"; lc_install immich-server; mod repair; assert_rc 0; assert_out "bootstrap.sh will install: photos"; assert_called '^bootstrap'
+  mod repair; assert_rc 0; assert_out "Nothing needs repairing"; lc_install prometheus; mod repair; assert_rc 0; assert_out "bootstrap.sh will install: monitoring"; assert_called '^bootstrap'
 }
 
 # ---- asking a person ----

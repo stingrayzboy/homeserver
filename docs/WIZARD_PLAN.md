@@ -421,6 +421,18 @@ W1b adds the system modules (`nas`, `console`, `settop`, `backup`) to the engine
 - **Testing is by fixture:** each rule is exercised against a saved machine that is not this one. A new rule needs a new fixture.
 - **Found by running it on a real machine:** the first version refused to continue on the VM because its own containers held the ports (now recognised as ours); an exit code lost to `grep -q` closing a pipe under `pipefail` (decisions are now computed once into a variable); and a GNU-only `sed` pattern that read a different Intel generation on a Mac (now Bash's own regex).
 
+## 10g. W5, as built
+
+The command and the wizard: `brand.conf` + `lib/brand.sh`, `scripts/dominara` (dispatcher), `scripts/install-command.sh`, `scripts/wizard.sh` + `lib/wizard.sh` (the screens), `scripts/db.sh` (the way into the databases).
+
+- **Name:** the product and its command are **dominara**, set in `brand.conf` only. `install-command.sh` links `~/.local/bin/<command>` (no root) and moves the link when the brand changes.
+- **Commands:** `dominara` (the wizard on a new server, your server today on one that is set up), `status`, `add [MODULE]`, `remove [MODULE]` (data kept unless `--delete-data`; the typed-name confirmation is the engine's), `repair`, `db`, `probe`, `module ...` (the engine, every option), `help`, `version`. Screens take `--plain`, `--dry-run`, `--yes`.
+- **The wizard flow:** look at this computer (the probe's decisions, in plain words; stop if one is a refusal) -> tick what the server should do -> the plan (what, where, how much memory, and what the hardware decided) -> yes or no (default no) -> the engine installs it with the terminal attached -> "Your turn" with the addresses. Hardware decisions become settings in the wizard's own layer, never the person's files. The screens never act themselves: every change goes through the tested engine.
+- **Optional units:** a module may declare units the person can leave out (`OPTIONAL_UNITS`; today the photo recognition). A module without them is whole, not partial; a small machine's probe result drops it.
+- **The way into the databases (`db.sh`):** `shell` (psql in the container), `dump` (a private file, an empty one is not kept), `reset-password`. A reset makes a new random password, changes the database (**and, for Nextcloud, its own `oc_admin` login**), writes **both** env files and **Nextcloud's own copy in `config.php`**, proves it over the container's network address (inside the container, loopback trusts any password, so it proves nothing), and restarts the service. The password is never printed and never on a command line (standard input and the environment only).
+- **Not in this phase:** the Tailscale question and its lifecycle (W2: the wizard simply does not offer remote access yet), the full "Your turn" checklist with live ticks and the QR code (W6, the end screen lists addresses), the one-line installer (W7), generating the databases' passwords silently during a wizard install (setup-secrets still asks).
+- **Found by running it for real, fixed with tests:** (1) resetting the Nextcloud password the obvious way **broke Nextcloud**: its real runtime login is a different database user whose password it also keeps in `config.php`, and `occ` cannot be used to change that after the database already has the new password; (2) a "verify" over the loopback accepts any password; (3) `remove NAME --yes` stopped to ask a question nobody could answer; (4) test doubles that invented a user made bootstrap fail silently.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.

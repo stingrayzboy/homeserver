@@ -6,6 +6,7 @@
 # Keys: TITLE SUMMARY KIND(container|system) ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS
 #       DATA_PATHS CONFIG_PATHS (relative to the home folder: data is kept unless the person asks to delete it, config copies always go) SHARED_WITH
 #       DETECT_FILES DETECT_MARKER("file|text") DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS
+#       OPTIONAL_UNITS (units of this module the person may leave out: it is not "partial" without them)
 #       system modules only: INSTALLER (a script in scripts/), SYS_PACKAGES (apt packages it adds), SYS_FILES (root-owned files it makes: removed with it),
 #       SYS_CONFIG (root-owned settings: kept unless the data is deleted too), SYS_USERS (accounts it makes: removed only with the data), USER_UNIT_FILES (in ~/.config/systemd/user),
 #       KEEP_PATHS (relative to home: never deleted by removing the module) and KEEP_NOTE (why)
@@ -15,7 +16,7 @@ HS_MOD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_MODULES_DIR:=$HS_MOD_LIB_DIR/../modules}"
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"
 : "${HS_LC_SYSROOT:=}"   # tests point this at a pretend root for the machine's own files (/etc, /usr/local); on a real machine it is empty
-_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DATA_PATHS CONFIG_PATHS SHARED_WITH DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS INSTALLER SYS_PACKAGES SYS_FILES SYS_CONFIG SYS_USERS USER_UNIT_FILES KEEP_PATHS KEEP_NOTE "
+_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DATA_PATHS CONFIG_PATHS SHARED_WITH DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS OPTIONAL_UNITS INSTALLER SYS_PACKAGES SYS_FILES SYS_CONFIG SYS_USERS USER_UNIT_FILES KEEP_PATHS KEEP_NOTE "
 _HS_MOD_LINE_RE='^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"[[:space:]]*(#.*)?$|^([A-Z][A-Z0-9_]*)=([A-Za-z0-9._/:@%+,=~-]*)[[:space:]]*(#.*)?$'
 
 # hs_mod_ids: the module ids, in display order (ORDER, then name)
@@ -86,7 +87,11 @@ hs_mod_state() {
   local qdir="$1" udir="$2" id="$3" u have=0 want=0 act=0 f p marker mfile mtext hit=0
   hs_mod_read "$id" >/dev/null 2>&1 || { echo absent; return 1; }
   if [ "$MOD_KIND" = container ]; then
-    for u in $MOD_UNITS; do want=$((want+1)); if [ -f "$udir/$u.container" ]; then have=$((have+1)); _hs_active "$u.service" && act=$((act+1)); fi; done
+    for u in $MOD_UNITS; do
+      # an optional unit the person chose not to have (the memory-hungry photo recognition on a small machine) is not a missing one
+      [ -f "$udir/$u.container" ] || { case " $MOD_OPTIONAL_UNITS " in *" $u "*) continue ;; esac; }
+      want=$((want+1)); if [ -f "$udir/$u.container" ]; then have=$((have+1)); _hs_active "$u.service" && act=$((act+1)); fi
+    done
     if [ "$have" = 0 ]; then echo absent; elif [ "$have" -lt "$want" ]; then echo partial; elif [ "$act" = "$want" ]; then echo running; elif [ "$act" = 0 ]; then echo stopped; else echo partial; fi
     return 0
   fi

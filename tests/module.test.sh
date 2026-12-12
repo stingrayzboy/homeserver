@@ -25,8 +25,8 @@ test_status_on_a_server_built_the_readme_way_shows_four_running_modules() {
   assert_eq 5 "$(printf '%s\n' "$O" | grep -c ' absent ')" "the five system modules are not installed"; assert_not_out "not in SERVICES_ENABLED"
 }
 test_a_partly_installed_module_says_which_unit_is_missing_or_stopped() {
-  setup; have immich-server; mod status; assert_out "partial"; assert_out "immich-machine-learning: not installed"
-  cp "$FAKE/quadlet/immich-machine-learning.container" "$UD/"; mod status; assert_out "immich-machine-learning: installed but not running"
+  setup; have prometheus; mod status; assert_out "partial"; assert_out "grafana: not installed"
+  cp "$FAKE/quadlet/grafana.container" "$UD/"; mod status; assert_out "grafana: installed but not running"
 }
 test_a_stopped_module_is_reported_as_stopped() { setup; cp "$FAKE/quadlet/jellyfin.container" "$UD/"; mod status; assert_eq 1 "$(printf '%s\n' "$O" | grep -c '^  media .* stopped')"; }
 test_a_module_that_is_installed_but_not_chosen_is_called_out() {
