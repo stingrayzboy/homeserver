@@ -89,6 +89,18 @@ tui_wrap() {
   printf '%s\n' "$line"
 }
 
+# _tui_trunc TEXT WIDTH: the text cut to fit in WIDTH columns (with "..." when it was cut), so a line never wraps onto a second row
+_tui_trunc() {
+  local s="$1" w="$2" i out="" cw=0 ch c
+  tui_dispw "$s"; if [ "$TUI_W" -le "$w" ]; then printf '%s' "$s"; return 0; fi
+  for ((i=0; i<${#s}; i++)); do
+    ch="${s:i:1}"; tui_dispw "$ch"; c=$TUI_W
+    [ $((cw + c)) -le $((w - 3)) ] || break
+    out="$out$ch"; cw=$((cw + c))
+  done
+  printf '%s...' "$out"
+}
+
 # ---- saying things -----------------------------------------------------------------------------------------------------------------
 tui_say()  { printf '%s\n' "$*"; }
 tui_ok()   { printf '%s%s%s %s\n' "$(tui_c green)" "$(tui_sym ok)" "$(tui_c reset)" "$*"; }
@@ -162,17 +174,30 @@ tui_checklist() {
   n=${#items[@]}; for ((i=0; i<n; i++)); do ticks="$ticks$(_tui_item def "${items[i]}")"; done
   TUI_NAV=ok
   if [ "$TUI_RAW" = 0 ]; then _tui_checklist_numbers "$title" "$ticks" "${items[@]}"; return $?; fi
+  # Every frame is exactly the same number of rows, however long the texts are: each line is cut to the width of the window (a line that wrapped
+  # would be two rows, and moving the cursor up by the wrong number leaves a copy of the title behind on every key press), and the explanation is
+  # always as many rows as the longest one.
+  local tw=$((TUI_WIDTH - 1)) hmax=1 hl help_i frame
+  local -a helps=()
+  for ((i=0; i<n; i++)); do
+    helps[i]="$(tui_wrap "$(_tui_item help "${items[i]}")" "$((tw - 2))")"
+    hl="$(printf '%s\n' "${helps[i]}" | grep -c '')"; [ "$hl" -le "$hmax" ] || hmax="$hl"
+  done
+  frame=$((1 + n + 1 + hmax))
   printf '\033[?25l'
   while :; do
-    [ "$first" = 1 ] || printf '\033[%dA' "$((n + 3))"
+    [ "$first" = 1 ] || printf '\033[%dA' "$frame"
     first=0
-    printf '\033[2K %s%s%s   %s\n' "$(tui_c bold)" "$title" "$(tui_c reset)" "$(tui_c dim)(up and down move, space ticks, enter is done, ? explains, b back, q quit)$(tui_c reset)"
+    printf '\033[2K %s%s%s\n' "$(tui_c bold)" "$(_tui_trunc "$title   (up and down move, space ticks, enter is done, ? explains, b back, q quit)" "$((tw - 1))")" "$(tui_c reset)"
     for ((i=0; i<n; i++)); do
       local mark="[ ]"; [ "${ticks:i:1}" = 1 ] && mark="[x]"
       local pointer=" "; [ "$i" = "$cur" ] && pointer="$(tui_c accent)$(tui_sym cursor)$(tui_c reset)"
-      printf '\033[2K  %s %s %s\n' "$pointer" "$mark" "$(_tui_item label "${items[i]}")"
+      printf '\033[2K  %s %s %s\n' "$pointer" "$mark" "$(_tui_trunc "$(_tui_item label "${items[i]}")" "$((tw - 8))")"
     done
-    printf '\033[2K\n\033[2K  %s%s%s\n' "$(tui_c dim)" "$(_tui_item help "${items[cur]}")" "$(tui_c reset)"
+    printf '\033[2K\n'
+    help_i=0
+    while IFS= read -r hl; do printf '\033[2K  %s%s%s\n' "$(tui_c dim)" "$hl" "$(tui_c reset)"; help_i=$((help_i + 1)); done <<< "${helps[cur]}"
+    while [ "$help_i" -lt "$hmax" ]; do printf '\033[2K\n'; help_i=$((help_i + 1)); done
     tui_readkey; key="$TUI_KEY"
     case "$key" in
       up) [ "$cur" -gt 0 ] && cur=$((cur-1)) ;; down) [ "$cur" -lt $((n-1)) ] && cur=$((cur+1)) ;;
