@@ -256,4 +256,16 @@ test_the_real_generator_applies_a_new_retention_a_new_binding_and_the_old_flag_i
   assert_eq "1" "$(dump prometheus | grep -o 'retention.time=15d' | wc -l | tr -d ' ')"; assert_eq "0" "$(dump prometheus | grep -c 'retention.time=30d')" "the old retention must be gone"
   assert_eq "127.0.0.1:3000:3000" "$(dump grafana | grep -oE -- '--publish [^ ]+' | sed 's/--publish //')"; assert_eq "3100:3100" "$(dump loki | grep -oE -- '--publish [^ ]+' | sed 's/--publish //')"
 }
+# ---- only the enabled units are looked after (W0) ----
+test_a_server_with_only_some_modules_gets_drop_ins_for_those_only() {
+  require_linux || return 0; setup; mkdir -p "$HOME/.config/homeserver/wizard"; printf 'SERVICES_ENABLED="jellyfin"\n' > "$HOME/.config/homeserver/wizard/services.conf"
+  usercfg services 'SVC_JELLYFIN_CPUS=2' 'SVC_GRAFANA_MEMORY_MAX=512m' 'SVC_NEXTCLOUD_CPUS=1'; usercfg network 'PORT_GRAFANA=3300'
+  rn apply; assert_rc 0; assert_eq "jellyfin.container.d/50-config.conf " "$(files_in_dest)" "drop-ins for units that are not installed"
+  rn check; assert_rc 0; assert_out "(1 checked)"
+}
+test_the_monitoring_files_are_only_checked_where_monitoring_is_enabled() {
+  require_linux || return 0; setup; rm -f "$LAB/prometheus/prometheus.yml" "$LAB/loki-config.yml"; mkdir -p "$HOME/.config/homeserver/wizard"; printf 'SERVICES_ENABLED="jellyfin"\n' > "$HOME/.config/homeserver/wizard/services.conf"
+  rn check; assert_rc 0; assert_not_out "not installed"
+  printf 'SERVICES_ENABLED="grafana loki"\n' > "$HOME/.config/homeserver/wizard/services.conf"; rn check; assert_rc 1; assert_out "prometheus.yml is not installed"; assert_out "loki-config.yml is not installed"
+}
 run_tests "$@"

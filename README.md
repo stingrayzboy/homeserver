@@ -113,6 +113,19 @@ scripts/config.sh check     # find a typo or a wrong value: names the file and t
 
 To change one, put a line in `~/.config/homeserver/<file>.conf` (this machine) or `config/local/<file>.conf` (this checkout, not committed), for example `RETAIN_DAILY=14` in `backup.conf`, `SVC_IMMICH_SERVER_MEMORY_MAX=3g` (a memory limit) or `SERVICES_ENABLED="jellyfin nextcloud"` (which services run) in `services.conf`; then run `scripts/bootstrap.sh`, which writes the small drop-in files (`PORT_GRAFANA=3300` in `network.conf` moves a web page to another port and every place that used the number follows it; `EXPOSE_GRAFANA=localhost` keeps a page off your network; `BACKUP_SCHEDULE="*-*-* 02:00:00"` in `backup.conf` moves the backup; `PROM_RETENTION=90d` in `monitoring.conf` keeps metrics longer) and tells you which service to restart (it never restarts or stops anything itself); or set the variable for one run (`RETAIN_DAILY=14 backup/backup.sh`). The allowed settings and their defaults are in `config/*.example.conf`. A file is read, never run, and a mistake stops the script before it changes anything. **Passwords never go in these files**: names that look like secrets are refused. Design and roadmap: [`docs/PLATFORM_PLAN.md`](docs/PLATFORM_PLAN.md).
 
+## 🧩 Choose only what you need
+
+The server is built from **modules**: Jellyfin (media), Immich (photos), Nextcloud (files), monitoring (Grafana and Prometheus), and the extras (the TV box, shared folders, the web console, remote access, backups). By default `scripts/bootstrap.sh` installs all four container modules, as it always did. To install fewer:
+
+```bash
+scripts/module.sh list                 # what each module is, in plain words, and what it needs
+scripts/module.sh select media files   # install only these next (their database and cache come with them)
+scripts/bootstrap.sh
+scripts/module.sh status               # what is installed and running, per module
+```
+
+`select --clear` goes back to every module. Choosing fewer **never removes** anything that is already installed. Removing a module cleanly is a separate, asked-for step that is still to come (see [`docs/WIZARD_PLAN.md`](docs/WIZARD_PLAN.md)). `scripts/module.sh adopt` records what a server built the README way contains, as receipts.
+
 ## ➕ Extras (all optional, each a short copy-paste block)
 
 On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console ([Cockpit](https://cockpit-project.org): graphs, logs, updates, terminal and containers in your browser)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.

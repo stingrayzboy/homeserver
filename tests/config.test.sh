@@ -219,4 +219,15 @@ test_two_web_ports_may_not_be_the_same_nor_one_the_stack_already_uses() {
   run env PORT_NEXTCLOUD=3100 bash "$TOOL" check; assert_rc 1; assert_err "PORT_NEXTCLOUD=3100 is a port the stack already uses"
   run env PORT_JELLYFIN=8097 PORT_GRAFANA=3001 bash "$TOOL" check; assert_rc 0
 }
+test_the_wizards_layer_sits_between_the_defaults_and_the_persons_own_files() {
+  cfgenv; export HS_CFG_WIZARD_DIR="$SB/wizard"; mkdir -p "$SB/wizard"; ex 'A=1 # int' 'B=1 # int' 'C=1 # int'; printf 'A=2\nB=2\nC=2\n' > "$SB/wizard/t.conf"; mach 'B=3' 'C=3'; loc 'C=4'
+  ldk A B C; assert_rc 0; assert_out "A=[2] src=wizard"; assert_out "B=[3] src=machine"; assert_out "C=[4] src=checkout"
+  A=9 ldk A; assert_out "A=[9] src=environment"
+}
+test_a_mistake_in_the_wizards_file_is_reported_with_its_path() {
+  cfgenv; export HS_CFG_WIZARD_DIR="$SB/wizard"; mkdir -p "$SB/wizard"; ex 'A=1 # int'; printf 'A=oops\n' > "$SB/wizard/t.conf"; ldk A; assert_rc 1; assert_err "$SB/wizard/t.conf:1: A=oops must be a whole number"
+}
+test_check_and_show_name_the_wizards_file() {
+  cfgenv; export HS_CFG_WIZARD_DIR="$SB/wizard"; mkdir -p "$SB/wizard"; ex 'A=1 # int'; printf 'A=2\n' > "$SB/wizard/t.conf"; run bash "$TOOL" check; assert_out "in use: $SB/wizard/t.conf"; run bash "$TOOL" show; assert_out "(wizard $SB/wizard/t.conf)"
+}
 run_tests "$@"

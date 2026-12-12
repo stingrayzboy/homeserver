@@ -111,4 +111,14 @@ test_the_placeholder_and_shell_metacharacters_are_not_valid_passwords() {
   assert_file_lacks "$SB/t/immich/postgres.env" 'pa$word' "a password with a dollar sign must not reach the env file"
 }
 
+# ---- only the groups asked for (W0) ----
+test_only_creates_the_files_of_the_groups_named() {
+  local t="$SB/t"; mkdir -p "$t"; run bash "$S" --generate --only grafana --templates "$REPO/env" --target "$t"; assert_rc 0
+  assert_file "$t/grafana/grafana.env"; assert_no_file "$t/immich"; assert_no_file "$t/nextcloud"; assert_out "Created 1 secret"
+  run bash "$S" --generate --only grafana --templates "$REPO/env" --target "$t"; assert_rc 0; assert_out "Nothing to do"
+  run bash "$S" --generate --only immich,nextcloud --templates "$REPO/env" --target "$t"; assert_rc 0; assert_file "$t/immich/server.env"; assert_file "$t/nextcloud/postgres.env"; assert_eq "$(cat "$t/immich/server.env" | grep DB_PASSWORD | cut -d= -f2)" "$(grep POSTGRES_PASSWORD "$t/immich/postgres.env" | cut -d= -f2)" "the pair must agree"
+}
+test_only_refuses_a_group_that_does_not_exist() {
+  local t="$SB/t"; mkdir -p "$t"; run bash "$S" --generate --only plex --templates "$REPO/env" --target "$t"; assert_rc 2; assert_err "unknown group in --only: plex"; assert_eq 0 "$(find "$t" -type f | wc -l | tr -d ' ')" "files written"
+}
 run_tests "$@"

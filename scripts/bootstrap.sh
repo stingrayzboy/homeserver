@@ -21,10 +21,18 @@ cd "$(dirname "$0")/.."
 # the settings (scripts/config.sh show); a mistake in a settings file stops here, before anything is changed
 . lib/config.sh && hs_config_load host storage backup services network monitoring || exit 1
 . lib/render.sh
+. lib/modules.sh
 hs_services_validate quadlet || exit 1      # a service name that does not exist, or none at all: stop before anything is changed
 hs_optional_validate . || exit 1
 scripts/render-units.sh validate || exit 1   # a setting that cannot be met (for example Tailscale with no Tailscale address): stop now, before anything is changed
 opt_units=$(hs_optional_units . | tr '\n' ' ')   # SERVICES_OPTIONAL and the older optional/enabled file
+# What is wanted: the services you enabled and what they need (their database and cache), and the modules they belong to. Everything below installs
+# only that. With the default settings that is every module, which is exactly what this script always did.
+want_units=$(hs_services_closure quadlet "$SERVICES_ENABLED")
+active_mods=$(hs_mod_active quadlet "$SERVICES_ENABLED" | tr '\n' ' ')
+has() { printf '%s\n' "$want_units" | grep -qx "$1"; }                       # is this tracked unit wanted?
+hasmod() { case " $active_mods " in *" $1 "*) return 0 ;; esac; return 1; }  # is this module wanted?
+unit_file() { if [ -f "quadlet/$1.container" ]; then echo "quadlet/$1.container"; else echo "optional/$1.container"; fi; }
 say() { printf '\n== %s\n' "$*"; }
 command -v podman >/dev/null || { echo "Podman is not installed. Do the 'base packages' step first (README, step 2)." >&2; exit 1; }
 # A test run with another HOME must not touch the real systemd or start anything.
@@ -49,37 +57,41 @@ echo "Using $address as this server's address (Nextcloud and Jellyfin are set up
 
 say "1/6 Folders"
 H="$HOME/homeserver"; L="$HOME/homelab/monitoring"
-mkdir -p "$H"/{data/photos,data/nextcloud,media/{movies,tv,music,homevideos},shared,appdata/{immich,nextcloud,grafana}} \
-         "$L"/{prometheus,grafana-provisioning/{datasources,dashboards,plugins,alerting}}
-# plus every other folder a unit mounts (not the config FILES, which are copied below)
-for d in $(grep -h '^Volume=%h/' quadlet/*.container | sed 's/^Volume=%h\///; s/:.*//' | grep -vE '\.(yml|yaml|alloy)$' | sort -u); do mkdir -p "$HOME/$d"; done
+mkdir -p "$H/shared"
+for m in $active_mods; do hs_mod_read "$m"; for f in $MOD_FOLDERS; do mkdir -p "$H/$f"; done; for f in $MOD_HOMELAB; do mkdir -p "$HOME/homelab/$f"; done; done
+hasmod monitoring && mkdir -p "$L"/{prometheus,grafana-provisioning/{datasources,dashboards,plugins,alerting}}
+# plus every other folder a wanted unit mounts (not the config FILES, which are copied below)
+for d in $(for u in $want_units $opt_units; do grep -h '^Volume=%h/' "$(unit_file "$u")"; done | sed 's/^Volume=%h\///; s/:.*//' | grep -vE '\.(yml|yaml|alloy)$' | sort -u); do mkdir -p "$HOME/$d"; done
 echo "  done"
 
 say "2/6 Owners (Prometheus, Grafana and Loki write as their own users inside their containers)"
-podman unshare chown -R 65534:65534 "$L/prometheus/data"
-podman unshare chown -R 472:0 "$L/grafana"
-podman unshare chown -R 10001:10001 "$L/loki"
+has prometheus && podman unshare chown -R 65534:65534 "$L/prometheus/data"
+has grafana && podman unshare chown -R 472:0 "$L/grafana"
+has loki && podman unshare chown -R 10001:10001 "$L/loki"
 echo "  done"
 
 say "3/6 Configs and dashboards"
 # the two files that hold a setting (the scrape interval, Loki's retention) are filled in from your settings; only a changed file is written
-scripts/render-units.sh install monitoring/prometheus.yml "$L/prometheus/prometheus.yml" || exit 1
-scripts/render-units.sh install monitoring/loki-config.yml "$L/loki-config.yml" || exit 1
-install -m 644 monitoring/alloy.alloy "$L/"
-P="$L/grafana-provisioning"
-install -m 644 monitoring/grafana/provisioning/datasources/datasources.yml "$P/datasources/"
-install -m 644 monitoring/grafana/provisioning/dashboards/dashboards.yml monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$P/dashboards/"
+if has prometheus; then scripts/render-units.sh install monitoring/prometheus.yml "$L/prometheus/prometheus.yml" || exit 1; fi
+if has loki; then scripts/render-units.sh install monitoring/loki-config.yml "$L/loki-config.yml" || exit 1; fi
+if has alloy; then install -m 644 monitoring/alloy.alloy "$L/"; fi
+if has grafana; then
+  P="$L/grafana-provisioning"
+  install -m 644 monitoring/grafana/provisioning/datasources/datasources.yml "$P/datasources/"
+  install -m 644 monitoring/grafana/provisioning/dashboards/dashboards.yml monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$P/dashboards/"
+fi
 echo "  done"
 
 say "4/6 Service files"
 U="$HOME/.config/containers/systemd"; mkdir -p "$U"
 # copy only the files whose content differs, so running this again does not touch unchanged units: a newer file time makes drift.sh say
 # "started before its unit file changed: restart it" for every container. Never touches the *.d drop-in folders.
-for f in quadlet/*; do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
+for f in $(for u in $want_units; do echo "quadlet/$u.container"; done) $(for n in $(hs_unit_networks quadlet $want_units); do echo "quadlet/$n"; done); do [ -f "$f" ] || continue; cmp -s "$f" "$U/${f##*/}" 2>/dev/null || cp "$f" "$U/"; done
 for n in $opt_units; do cmp -s "optional/$n.container" "$U/$n.container" 2>/dev/null || cp "optional/$n.container" "$U/"; echo "  optional service installed: $n"; done
 # the drop-ins that carry your settings (limits, which units update themselves): none with the default settings; see scripts/config.sh show
 D="$U/jellyfin.container.d"
-if [ ! -e "$D/10-local.conf" ]; then
+if ! has jellyfin; then :   # no Jellyfin chosen: nothing of it is set up
+elif [ ! -e "$D/10-local.conf" ]; then
   mkdir -p "$D"; cp host/quadlet-overrides.example/jellyfin.container.d/10-local.conf "$D/"; sed -i "s/SERVER_IP:8096/$address:$PORT_JELLYFIN/g; s/SERVER_IP/$address/g" "$D/10-local.conf"
   echo "  Jellyfin will announce itself as http://$address:$PORT_JELLYFIN"
 else
@@ -92,7 +104,8 @@ else
 fi
 # HOST_GPU: auto = use the GPU if there is one (never NVIDIA: it needs extra steps), none = add nothing, intel or amd = add it when the device exists
 gpu="$HOST_GPU"
-if [ "$gpu" = none ]; then
+if ! has jellyfin; then :
+elif [ "$gpu" = none ]; then
   echo "  HOST_GPU=none: no GPU settings are added for Jellyfin"
 else
   if [ ! -e "$D/20-gpu.conf" ] && [ -e /dev/dri/renderD128 ]; then
@@ -112,18 +125,24 @@ scripts/render-units.sh apply --units quadlet --dest "$U" || exit 1
 echo "  done"
 
 say "5/6 Passwords"
-if [ "$secrets" = 1 ]; then scripts/setup-secrets.sh --address "$address"; else echo "  skipped (--no-secrets)"; fi
+need=""; hasmod photos && need="$need,immich"; hasmod files && need="$need,nextcloud"; hasmod monitoring && need="$need,grafana"; need="${need#,}"
+if [ "$secrets" != 1 ]; then echo "  skipped (--no-secrets)"
+elif [ -z "$need" ]; then echo "  none of the modules you chose needs a password file"
+else scripts/setup-secrets.sh --address "$address" --only "$need"; fi
 
 say "6/6 Check"
 miss=0
-for d in $(grep -h '^Volume=%h/' quadlet/*.container | sed 's/^Volume=%h\///; s/:.*//' | sort -u); do [ -e "$HOME/$d" ] || { echo "  MISSING: ~/$d"; miss=1; }; done
-for f in $(grep -h '^EnvironmentFile=%h/' quadlet/*.container | sed 's/^EnvironmentFile=%h\///' | sort -u); do [ -s "$HOME/$f" ] || { echo "  MISSING password file: ~/$f"; miss=1; }; done
+for d in $(for u in $want_units $opt_units; do grep -h '^Volume=%h/' "$(unit_file "$u")"; done | sed 's/^Volume=%h\///; s/:.*//' | sort -u); do [ -e "$HOME/$d" ] || { echo "  MISSING: ~/$d"; miss=1; }; done
+for f in $(for u in $want_units $opt_units; do grep -h '^EnvironmentFile=%h/' "$(unit_file "$u")"; done | sed 's/^EnvironmentFile=%h\///' | sort -u); do [ -s "$HOME/$f" ] || { echo "  MISSING password file: ~/$f"; miss=1; }; done
 [ "$miss" = 0 ] && echo "  every folder, config and password file the services need is in place" || { echo "  fix the lines above, then run this again" >&2; exit 1; }
 [ "$live" = 1 ] && systemctl --user daemon-reload
+# record what is installed, as receipts: removing a module later touches only what its receipt names (scripts/module.sh status shows them)
+# (not in test mode: it asks systemd what is running)
+# shellcheck disable=SC2086
+if [ "$live" = 1 ]; then scripts/module.sh adopt --refresh --source installer --units quadlet --installed "$U" $active_mods >/dev/null 2>&1 || echo "  (could not record the receipts: scripts/module.sh adopt does it later)"; fi
 
 if [ "$start" = 1 ]; then
   say "Downloading images (about 7 GB the first time) and starting"
-  want_units=$(hs_services_closure quadlet "$SERVICES_ENABLED")   # the services you enabled and what they need (their database and cache)
   imgs=$(for u in $want_units $opt_units; do sed -n 's/^Image=//p' "$U/$u.container"; done | sort -u); n=$(echo "$imgs" | wc -l | tr -d ' '); i=0
   for img in $imgs; do i=$((i+1)); echo "  [$i/$n] downloading ${img%%@*}"; podman pull -q "$img" >/dev/null || { echo "  FAILED to download $img: check your internet connection and run this script again." >&2; exit 1; }; done
   # shellcheck disable=SC2086

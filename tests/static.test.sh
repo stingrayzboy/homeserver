@@ -295,4 +295,23 @@ test_every_exposure_setting_has_a_unit_that_publishes_a_port() {
   assert_eq "" "$bad" "exposure settings that are not wired through"
   assert_eq "127.0.0.1" "$(sed -n 's/^PublishPort=\([0-9.]*\):3100:3100/\1/p' quadlet/loki.container)" "loki's own binding must match EXPOSE_LOKI's default (localhost)"
 }
+test_every_module_manifest_is_wired_to_real_things() {
+  local id d u bad="" k p
+  for d in modules/*/; do
+    id=$(basename "$d")
+    [ -f "modules/$id/module.conf" ] || { bad="$bad $id(no module.conf)"; continue; }
+    for u in $(sed -n 's/^UNITS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do [ -f "quadlet/$u.container" ] || bad="$bad $id:$u(no unit)"; done
+    for p in $(sed -n 's/^PORTS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do grep -q "^$p=" config/network.example.conf || bad="$bad $id:$p(no port setting)"; done
+    for k in $(sed -n 's/^SECRETS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do [ -f "env/$k-server.env.example" ] || [ -f "env/$k.env.example" ] || bad="$bad $id:$k(no env template)"; done
+  done
+  assert_eq "" "$bad" "module manifests that point at something that is not there"
+  assert_eq 9 "$(ls modules | wc -l | tr -d ' ')" "the number of modules: add the new one's tests"
+}
+test_the_install_scripts_that_run_on_the_mac_still_use_nothing_newer_than_bash_3_2_now_including_the_module_library() {
+  local f bad=""
+  for f in lib/modules.sh lib/render.sh; do
+    grep -v '^[[:space:]]*#' "$f" | grep -nE 'declare +-[A-Za-z]*A|local +-[A-Za-z]*A|mapfile|readarray|\$\{[A-Za-z_]+(,,|\^\^|,|\^)\}|\$\{[A-Za-z_]+@[UuLQEPAa]\}|\[\[ +-v |coproc|&>>|\|&' >/dev/null && bad="$bad $f"
+  done
+  assert_eq "" "$bad" "Bash 4 only constructs in"
+}
 run_tests "$@"

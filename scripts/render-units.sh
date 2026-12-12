@@ -29,6 +29,8 @@ done
 # shellcheck source=../lib/render.sh
 . "$here/../lib/render.sh"
 hs_services_validate "$units_dir" || exit 1
+# only the units that are enabled (and what they Require) are looked after: a server with some modules has no drop-ins for the others
+active_units="$(hs_services_closure "$units_dir" "$SERVICES_ENABLED")"
 
 if [ "$cmd" = print ]; then hs_render_dropin "$units_dir" "$unit"; exit $?; fi
 
@@ -39,7 +41,7 @@ if [ "$cmd" = install ]; then
 fi
 
 # Everything is worked out first, so a setting that cannot be met (EXPOSE_X=tailscale with no Tailscale address) stops the run before a single file is written.
-for u in $(hs_units_in "$units_dir"); do hs_render_dropin "$units_dir" "$u" >/dev/null || exit 1; done
+for u in $active_units; do hs_render_dropin "$units_dir" "$u" >/dev/null || exit 1; done
 for t in podman-auto-update homeserver-backup homeserver-backup-verify; do hs_render_timer_dropin "$timers_dir" "$t" >/dev/null || exit 1; done
 [ "$cmd" != validate ] || exit 0
 
@@ -59,7 +61,7 @@ handle_one() {
   else mkdir -p "$(dirname "$target")"; printf '%s\n' "$want" > "$target.new" && mv "$target.new" "$target"; echo "  $label: $(printf '%s\n' "$want" | sed -n '3,$p' | tr '\n' ' ')"; fi
   return 0
 }
-for u in $(hs_units_in "$units_dir"); do
+for u in $active_units; do
   n=$((n+1)); want="$(hs_render_dropin "$units_dir" "$u")"
   if handle_one "$want" "$dest/$u.container.d/50-config.conf" "$u"; then
     if [ "$cmd" = check ]; then mismatch=1; else changed=$((changed+1)); restart="$restart $u"; fi
@@ -76,7 +78,9 @@ done
 # the two monitoring files, where bootstrap.sh installs them
 if [ "$cmd" = check ]; then
   for pair in "prometheus.yml:$lab/prometheus/prometheus.yml" "loki-config.yml:$lab/loki-config.yml"; do
-    f="${pair%%:*}"; inst="${pair#*:}"; [ -f "$mon_dir/$f" ] || continue; n=$((n+1))
+    f="${pair%%:*}"; inst="${pair#*:}"; [ -f "$mon_dir/$f" ] || continue
+    case "$f" in prometheus.yml) u=prometheus ;; *) u=loki ;; esac; printf '%s\n' "$active_units" | grep -qx "$u" || continue   # only where that service is enabled
+    n=$((n+1))
     if [ ! -f "$inst" ]; then echo "$f is not installed at $inst"; mismatch=1
     elif [ "$(hs_render_file "$mon_dir/$f")" != "$(cat "$inst")" ]; then echo "$f: the installed file differs from your settings ($inst)"; mismatch=1; fi
   done

@@ -4,7 +4,8 @@
 #   scripts/drift.sh
 #
 # Checks (eight groups; the drop-in group is the one that follows the settings):
-#   1. Container units         quadlet/ against ~/.config/containers/systemd (machine-specific *.d drop-ins are ignored)
+#   1. Container units         the units this server was set up with (its SERVICES_ENABLED and what they need) against ~/.config/containers/systemd
+#                              (machine-specific *.d drop-ins are ignored). A server with only some modules is not reported as missing the others.
 #   2. Files copied by hand    configs, Grafana provisioning files and dashboards, the GPU/throttle script and timers, the auto-update schedule (a missing GPU file is fine on a machine without one)
 #   3. Running state           every container runs the image its unit pins, and none started before its unit last changed
 #      Settings-made files     the server's own generated drop-ins and timer schedules, and the two monitoring files, against the server's own settings
@@ -30,10 +31,24 @@ skip() { printf '  \033[33m·\033[0m %s\n' "$*"; }
 head1() { printf '\n%s\n' "$*"; }
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 
+# ---- what this server should have: ask it, because the settings live on the server --------------------------------
+rdir=$(ssh "$HOST" 'mktemp -d')
+# the renderer goes along (one tar stream), so the server can check its own drop-ins against its own settings
+tar -cf - lib config/*.example.conf quadlet systemd-user monitoring/prometheus.yml monitoring/loki-config.yml scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
+  || echo "(could not send the renderer to the server: the drop-in check will say so)" >&2
+. lib/modules.sh
+srv_enabled=$(ssh "$HOST" "bash $rdir/scripts/config.sh get SERVICES_ENABLED" 2>/dev/null || true)
+if [ -n "$srv_enabled" ]; then wanted=" $(hs_services_closure quadlet "$srv_enabled" | tr '\n' ' ')"
+else wanted=" $(hs_units_in quadlet | tr '\n' ' ')"; srv_note="could not read the server's settings, so every unit in git is expected"; fi
+
 # ---- 1. container units -------------------------------------------------------------------------------------------
 head1 "1. Container units (quadlet/)"
+[ -z "${srv_note:-}" ] || skip "$srv_note"
 # the wanted units: quadlet/ plus the optional ones you switched on in optional/enabled (same rule as deploy.sh)
-mkdir -p "$tmp/want"; cp -a quadlet/. "$tmp/want/"
+mkdir -p "$tmp/want"
+# only what this server was set up with (its SERVICES_ENABLED and what those Require), plus the networks they use
+for u in $wanted; do cp "quadlet/$u.container" "$tmp/want/"; done
+for n in $(hs_unit_networks quadlet $wanted); do cp "quadlet/$n" "$tmp/want/"; done
 for n in $(hs_optional_units .); do [ -f "optional/$n.container" ] && cp "optional/$n.container" "$tmp/want/"; done
 rsync -a --exclude='*.d' --exclude='*.d/' "$HOST:.config/containers/systemd/" "$tmp/quadlet/"
 # Capture the diff first, then look at it: piping into `grep -q` plus pipefail got the answer backwards once.
@@ -44,13 +59,13 @@ else ok "all $(ls "$tmp/want" | wc -l | tr -d ' ') unit files match"; fi
 
 # ---- 2. files copied by hand --------------------------------------------------------------------------------------
 head1 "2. Files copied by hand"
-# repo path | path on the server (relative to the home folder) | optional (a machine without the hardware may not have it)
-manifest='monitoring/alloy.alloy|homelab/monitoring/alloy.alloy|
+# repo path | path on the server (relative to the home folder) | optional (a machine without the hardware may not have it) | the unit that must be on this server for the file to belong
+manifest='monitoring/alloy.alloy|homelab/monitoring/alloy.alloy||alloy
 systemd-user/podman-auto-update.timer.d/schedule.conf|.config/systemd/user/podman-auto-update.timer.d/schedule.conf|
-monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/grafana-provisioning/datasources/datasources.yml|
-monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml|
-monitoring/grafana/dashboards/performance.json|homelab/monitoring/grafana-provisioning/dashboards/performance.json|
-monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/dashboards/logs.json|
+monitoring/grafana/provisioning/datasources/datasources.yml|homelab/monitoring/grafana-provisioning/datasources/datasources.yml||grafana
+monitoring/grafana/provisioning/dashboards/dashboards.yml|homelab/monitoring/grafana-provisioning/dashboards/dashboards.yml||grafana
+monitoring/grafana/dashboards/performance.json|homelab/monitoring/grafana-provisioning/dashboards/performance.json||grafana
+monitoring/grafana/dashboards/logs.json|homelab/monitoring/grafana-provisioning/dashboards/logs.json||grafana
 backup/backup.sh|homelab/backup/backup.sh|optional
 backup/restore.sh|homelab/backup/restore.sh|optional
 backup/verify.sh|homelab/backup/verify.sh|optional
@@ -64,7 +79,8 @@ systemd-user/gpu-metrics.service|.config/systemd/user/gpu-metrics.service|option
 systemd-user/gpu-metrics.timer|.config/systemd/user/gpu-metrics.timer|optional'
 paths=$(echo "$manifest" | cut -d'|' -f2 | tr '\n' ' ')
 ssh "$HOST" "cd ~; for f in $paths; do if [ -e \$f ]; then sha256sum \$f; else echo \"MISSING  \$f\"; fi; done" > "$tmp/remote.sums"
-while IFS='|' read -r lp rp opt; do
+while IFS='|' read -r lp rp opt need; do
+  if [ -n "$need" ]; then case "$wanted" in *" $need "*) ;; *) skip "$lp: not checked ($need is not one of this server's services)"; continue ;; esac; fi
   rs=$(grep -F " $rp" "$tmp/remote.sums" | head -1 | cut -d' ' -f1)
   if [ -z "$rs" ] || [ "$rs" = MISSING ]; then
     if [ "$opt" = optional ]; then skip "$lp: not installed here (optional)"; else bad "$lp: missing on the server ($rp)"; fi
@@ -76,12 +92,11 @@ while IFS='|' read -r lp rp opt; do
 done <<< "$manifest"
 
 # ---- 3 to 6: checks that need to run on the server ----------------------------------------------------------------
-rdir=$(ssh "$HOST" 'mktemp -d')
 scp -q backup/host-snapshot.sh host/system/smartctl-exporter.container monitoring/grafana/dashboards/performance.json monitoring/grafana/dashboards/logs.json "$HOST:$rdir/"
 cat > "$tmp/remote.sh" <<'REMOTE'
 #!/usr/bin/env bash
 # Runs on the server. Prints "OK|text", "BAD|text", "SKIP|text" or "HEAD|text". Never prints a secret.
-rd="$1"; cd ~
+rd="$1"; wanted="$2"; cd ~
 norm() { sed -E 's/:[^:@/]*@/@/'; }      # podman drops the tag from the name when an image is pinned by tag AND digest
 echo "HEAD|3. Running state"
 for u in ~/.config/containers/systemd/*.container; do
@@ -135,9 +150,11 @@ if systemctl list-unit-files cockpit.socket --no-pager 2>/dev/null | grep -q coc
   else echo "BAD|Cockpit is installed but not on port 9091 (it must not take 9090 from Prometheus): see README, a web console"; fi
 fi
 echo "HEAD|6. Grafana"
+case "$wanted" in *" grafana "*) have_grafana=1 ;; *) have_grafana=0 ;; esac
 gport=$(bash "$rd/scripts/config.sh" get PORT_GRAFANA 2>/dev/null)   # the server's own setting for Grafana's port
 ghost=127.0.0.1; if [ "$(bash "$rd/scripts/config.sh" get EXPOSE_GRAFANA 2>/dev/null)" = tailscale ]; then ghost=$(tailscale ip -4 2>/dev/null | head -1); [ -n "$ghost" ] || ghost=127.0.0.1; fi   # Tailscale-only Grafana is asked on that address; no address found: say so below
-if [ -z "$gport" ]; then echo "SKIP|cannot read PORT_GRAFANA from the server's settings"
+if [ "$have_grafana" = 0 ]; then echo "SKIP|Grafana is not one of the services on this server"
+elif [ -z "$gport" ]; then echo "SKIP|cannot read PORT_GRAFANA from the server's settings"
 elif ! curl -fs -m5 "http://$ghost:$gport/api/health" >/dev/null; then echo "SKIP|Grafana does not answer on $ghost:$gport"; else
 RD="$rd" GPORT="$gport" GHOST="$ghost" python3 - <<'PY'
 import json,subprocess,os
@@ -182,11 +199,8 @@ if [ ! -x ~/homelab/backup/backup.sh ]; then echo "SKIP|no backup is set up here
   fi
 fi
 REMOTE
-# the renderer goes along (one tar stream), so the server can check its own drop-ins against its own settings
-tar -cf - lib config/*.example.conf quadlet systemd-user monitoring/prometheus.yml monitoring/loki-config.yml scripts/render-units.sh scripts/config.sh | ssh "$HOST" "tar -xf - -C $rdir" \
-  || echo "(could not send the renderer to the server: the drop-in check will say so)" >&2
 scp -q "$tmp/remote.sh" "$HOST:$rdir/remote.sh"
-ssh "$HOST" "bash $rdir/remote.sh $rdir; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }
+ssh "$HOST" "bash $rdir/remote.sh $rdir '$wanted'; rm -rf $rdir" > "$tmp/remote.out" 2>"$tmp/remote.err" || { bad "the check on the server failed:"; sed 's/^/      /' "$tmp/remote.err" | head; }
 while IFS='|' read -r kind text; do
   case "$kind" in
     HEAD) head1 "$text" ;;

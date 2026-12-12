@@ -20,7 +20,7 @@ case "$cmd" in
     if [ -n "$HS_CFG_WARNINGS" ]; then printf '%s' "$HS_CFG_WARNINGS" | sed 's/^/config: warning: /' >&2; fi
     echo "config: $n settings, all valid"
     for g in $HS_CFG_GROUPS; do
-      for f in "$HS_CFG_MACHINE_DIR/$g.conf" "$HS_CFG_LOCAL_DIR/$g.conf"; do [ -r "$f" ] && echo "  in use: $f"; done
+      for f in "$HS_CFG_WIZARD_DIR/$g.conf" "$HS_CFG_MACHINE_DIR/$g.conf" "$HS_CFG_LOCAL_DIR/$g.conf"; do [ -r "$f" ] && echo "  in use: $f"; done
     done
     for k in $(hs_config_keys); do s="HS_CFG_SRC_$k"; [ "${!s:-}" = environment ] && echo "  from the environment: $k"; done
     exit 0 ;;
