@@ -188,7 +188,8 @@ _lc_remote_before() {
   LC_TS_NAME="$(tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | sed 's/.*: *"\(.*\)"/\1/; s/\.$//')"
   LC_TS_ADDR="$(tailscale ip -4 2>/dev/null | head -1)"
   # 1. connected through it right now? removing it would cut that very connection
-  from="${SSH_CONNECTION%% *}"
+  # (no SSH session at all, as at the machine's own keyboard, is fine: the variable is then not there)
+  from="${SSH_CONNECTION:-}"; from="${from%% *}"
   case "$from" in 100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*)
     if [ "${LC_ALLOW_CUT:-0}" != 1 ]; then
       _lc_say "STOPPED: you are connected to this computer through Tailscale ($from). Removing it would cut this connection and you could not finish."
