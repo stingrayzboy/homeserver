@@ -2,7 +2,7 @@
 
 **What this file is.** One place that explains the project end to end: what it is, who it is for, how it is built, why each decision was made, what was learned the hard way, and where it is going. It is written for a new person or a new AI agent who has to pick the work up cold. Detail lives in the other documents; this file says where to find it and keeps the reasoning that would otherwise be lost in chat history.
 
-**Status of this file:** written on 12 December 2026, after wizard phase W1b was merged. If it disagrees with the code, the code wins; fix this file.
+**Status of this file:** written on 12 December 2026 and brought up to date the same day, after every wizard phase (W0 to W7) was built. Phases W3 to W7 are in open pull requests until the owner merges them. If it disagrees with the code, the code wins; fix this file.
 
 **Contents**
 
@@ -52,8 +52,9 @@ That is 13 containers plus the system pieces.
 **Where it stands.**
 - The server runs on the owner's real machine (13 containers) and the install has been followed from a blank VM several times, including once by an AI agent given only the README.
 - The **settings system** (one place for every setting) is built and merged.
-- The **module system** and the **lifecycle engine** (install, repair, remove, with data kept by default) are built and merged for every module except remote access (Tailscale).
-- The **wizard itself** (the terminal screens, the questions, the hardware probe) is designed and not yet built; it is the next large piece, after Tailscale.
+- The **module system** and the **lifecycle engine** (install, repair, remove, with data kept by default) are built for every module, including remote access (Tailscale).
+- **The wizard is built:** the terminal library, the hardware probe and its rules, the `dominara` command (`status`, `next`, `add`, `remove`, `repair`, `db`, `probe`, `module`), the guided "Your turn" list with live ticks, and the one-line installer and release tooling. It has been run end to end, with real arrow keys, on a clean VM.
+- **Still needed from a person:** the Tailscale sign-in has been verified up to the phone, not through it (it needs the owner's phone and account); no release is published yet; and the real trial with someone who has never used a terminal has not happened.
 
 ---
 
@@ -230,7 +231,7 @@ A **module** is the unit of choosing, installing, describing, testing and removi
 | `settop` | Kodi TV box | system | `media` |
 | `nas` | Samba shares, disk-health tools | system | |
 | `console` | Cockpit web console | system | |
-| `remote` | Tailscale | system | (lifecycle comes in W2) |
+| `remote` | Tailscale | system | |
 | `backup` | restic backups to USB | system | |
 
 A manifest says what the module owns: its units, folders, secrets, ports, **data paths** (kept unless deleted), **config paths** (always removed), who shares its data, how to detect it on a machine that was set up by hand, and for system modules its installer, packages, root-owned files, settings, accounts and what must never be deleted. **Static tests check every manifest**: every folder a unit mounts must be named, every deletable path must be inside the project's folders, and every root-owned path must be a specific file under `/etc` or `/usr/local`.
@@ -283,13 +284,13 @@ flowchart TD
 - Shared images and networks are counted from the installed units and kept until the last user goes; images are compared by repository and tag, because Podman keeps `repo:tag` and `repo@digest` as two images.
 - `sudo` steps are marked in the plan and `sudo` is asked once, before anything changes.
 - **Never touched: the backup drive, its repository, the encryption password file.**
-- Tailscale is refused until its own phase.
+- Tailscale has its own fixed order: refuse to cut the connection you are using, sign out then turn it off, hand services back to the home network, remove the package and source, and tell the person to delete the machine from their admin page.
 
 ---
 
 ## 7. The wizard: what it will be
 
-Full design: **`docs/WIZARD_PLAN.md`** (about 480 lines, with screens). The essentials:
+Full design and, per phase, what was actually built: **`docs/WIZARD_PLAN.md`** (about 600 lines, with screens; sections 10b to 10j are "as built"). The essentials:
 
 **Three starting points.** A *clean* machine (install the chosen modules), a machine *partly set up* (show "Your server today", offer Add, Change, Repair, Remove), or a machine built *the README way* (adopt it by building inferred receipts, then the same menu).
 
@@ -358,6 +359,14 @@ Full design: **`docs/WIZARD_PLAN.md`** (about 480 lines, with screens). The esse
 | 26 | Rebase-merge, one pull request per phase, each tested on a fresh VM | Linear history; every phase independently reviewable | working practice |
 | 27 | W1 split: W1a containers, W1b system modules | The second touches the operating system (sudo, apt, accounts) and deserved its own review | Dec 2026 |
 | 28 | A module taken off with its settings kept leaves a `removed/<id>` note | Kept settings must not make a removed module look installed | W1b |
+| 29 | A module may declare optional units | Leaving out the memory-hungry photo recognition on a small machine must not make the module look "partial" | W5 |
+| 30 | The wizard's screens never act themselves; every change goes through the tested engine | The riskiest code is proven once, and screens stay thin | W5 |
+| 31 | The hardware step is a probe (facts) plus rules (decisions with reasons), tested against saved machines; a new rule needs a new fixture | Rules are only trustworthy if they ran against a machine that is not this one | W4 |
+| 32 | The databases' passwords are generated silently, with `dominara db` as the way in | Nobody should invent or remember them, and nobody must be locked out | owner, W5 |
+| 33 | Anything that may be unknown is shown as unknown ("I cannot check this one"), never guessed | A wrong tick or a guessed hardware fact is worse than an honest gap | W4, W6 |
+| 34 | The installer verifies a pinned release's checksum, never touches a folder it did not make, and publishing a release is a person's act | Trust is the product; the tooling must not publish for itself | W7 |
+| 35 | Remote access is explained on its own screen, defaults to no, signs in with the phone, and never stores a key | It changes who can reach the server | owner, W2 |
+| 36 | The README leads with the wizard and the management commands and asks for stars and contributions | The owner's direction, 12 Dec 2026 | owner |
 
 ---
 
@@ -384,6 +393,13 @@ Full design: **`docs/WIZARD_PLAN.md`** (about 480 lines, with screens). The esse
 | Purging a package and then "restoring the original file" left a stray `smb.conf` | Order of steps matters; restore only if the package stays |
 | A module taken off with data kept could never be deleted later | Every state needs a way out |
 | A test called an installer and ran a **real** `apt-get` on the VM | Tests must be isolated from the machine by construction, not by care |
+| `kill`/`pkill -f` with a pattern that also matches my own command line killed my own session | Select processes by ID |
+| Resetting Nextcloud's database password the obvious way **broke Nextcloud**: its real login is a different database user and it keeps its own copy of the password in `config.php`, which `occ` cannot change once the database has the new one | Test a destructive helper on the real stack, and know what else holds a copy of a secret |
+| A "verify the new password" over loopback proved nothing: inside the database container loopback trusts any password | A check must be able to fail |
+| The installer sourced `/etc/os-release`, which defines `VERSION` and overwrote the installer's own variable | Never `source` a file you do not own into your own namespace |
+| `[ -r /dev/tty ]` is true with no terminal; `grep -q` closing a pipe under `pipefail` hid an exit code | Try the thing, do not test the permission; compute into a variable |
+| Coverage runs left 600 to 800 MB each in `/tmp` and filled the test VM | Tools clean up after themselves |
+| A fake `id` that invented a user made bootstrap fail silently | A stand-in should fake the one thing under test and defer to the real tool for the rest |
 | A shell command with `$V:path` in zsh copied the repo to a wrong local folder (`:h` is a path modifier) | Write `${V}:path` |
 | Deleting a merged base branch closes the stacked pull request, and it cannot be reopened | Retarget before deleting the branch, or open a replacement |
 | A killed `pkill -f` pattern matched the SSH shell itself | Kill by process ID |
@@ -402,12 +418,12 @@ Full design: **`docs/WIZARD_PLAN.md`** (about 480 lines, with screens). The esse
 | **W1a** | Remove, install and repair the container modules | **Merged** (PR 15) |
 | Registries | quay.io and ghcr.io first | **Merged** (PR 17) |
 | **W1b** | The system modules: shared folders, web console, TV box, backup | **Merged** (PR 18) |
-| **W2** | Tailscale install and its ordered removal; the `EXPOSE_*=tailscale` hand-back; the admin-page instructions | Next. Needs the owner's phone for the test |
-| **W3** | Terminal library `lib/tui.sh` (boxes, colours, checkbox list, prompts, progress) with pseudo-terminal tests | Planned |
-| **W4** | Hardware probe and the rule set, with fixtures of real machines | Planned |
-| **W5** | The wizard and the `dominara` command (`status`, `add`, `remove`, `repair`, `db`, `wizard`), `brand.conf` | Planned |
-| **W6** | Guided next steps per module, live checks, the checklist file, the QR code | Planned |
-| **W7** | One-line installer, releases and checksums, docs and wiki, the fresh-VM matrix, a real trial with a person who has never used a terminal | Planned |
+| **W2** | Tailscale install and its ordered removal; the `EXPOSE_*=tailscale` hand-back; the admin-page instructions | **Built** (PR 26); verified up to the phone sign-in. **The real sign-in and sign-out need the owner's phone** |
+| **W3** | Terminal library `lib/tui.sh` (boxes, colours, checkbox list, prompts, progress) with pseudo-terminal tests | **Built** (PR 20) |
+| **W4** | Hardware probe and the rule set, with fixtures of real machines | **Built** (PR 21) |
+| **W5** | The wizard and the `dominara` command, `brand.conf`, `dominara db` | **Built** (PR 22) |
+| **W6** | Guided next steps per module, live checks, the checklist file, the QR code | **Built** (PR 24) |
+| **W7** | One-line installer, releases and checksums | **Built** (PR 25): nothing published. Still to do: publish a first release, the fresh-VM matrix, a real trial with a person who has never used a terminal |
 
 ### 11.2 Open items on the real server (from the wiki roadmap)
 
@@ -444,7 +460,7 @@ Whether to publish a rename migration for the folder, unit and settings names th
 | 8 December | Honest status published: 13 containers verified on the real server; the install followed from blank four times |
 | Up to 12 December | **Settings system**, phases 1 to 3 (PRs 5 to 12): one place for 68 settings, generated drop-ins, storage gate, 458 tests |
 | Up to 12 December | **Wizard plan** (PR 13): profiles, modules, lifecycle, passwords, Tailscale, terminal experience, phases; the owner answers the open questions |
-| 12 December | **W0** (PR 14) modules and receipts; **W1a** (PR 15) container-module lifecycle, with two bugs found only on the real VM; **registries** (PR 17) moved to quay.io and ghcr.io; **W1b** (PR 18) system modules, with four more real-machine findings; the product named **dominara** |
+| 12 December | **Everything below happened in one day.** **W0** (PR 14) modules and receipts; **W1a** (PR 15) container-module lifecycle, with two bugs found only on the real VM; **registries** (PR 17) moved to quay.io and ghcr.io; **W1b** (PR 18) system modules, with four more real-machine findings; the product named **dominara**; then **W3** terminal library (PR 20), **W4** hardware probe (PR 21), **W5** the command, wizard and `dominara db` (PR 22), **W6** next steps with live ticks (PR 24), **W7** the installer (PR 25) and **W2** Tailscale (PR 26), and the README rewritten around the wizard |
 
 ---
 
