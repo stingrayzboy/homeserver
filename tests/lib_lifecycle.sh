@@ -64,6 +64,8 @@ lc_sys_world() {
   # systemctl: the machine's own units are the ones named in $SB/sysunits
   stub systemctl 'echo "systemctl $*" >> "$SB/cmds.log"; case "$*" in *" cat "*|cat\ *) u="${@: -1}"; grep -qxF "$u" "$SB/sysunits"; exit $? ;; esac; case "$*" in *" stop "*|*"disable --now"*) u="${@: -1}"; grep -vxF "$u" "$SB/active" > "$SB/a.new"; mv "$SB/a.new" "$SB/active"; exit 0 ;; esac; case "$*" in *is-active*) u="${@: -1}"; grep -qxF "$u" "$SB/active"; exit $? ;; esac; exit 0'
   : > "$SB/sysunits"
+  stub loginctl 'echo "loginctl $*" >> "$SB/cmds.log"; case "$*" in *show-user*) if [ -f "$SB/linger" ]; then echo yes; else echo no; fi ;; esac; exit 0'
+  stub usermod 'echo "usermod $*" >> "$SB/cmds.log"'
   # tailscale keeps its state in $SB/ts-state (Running, NeedsLogin, Stopped); every call is logged
   : > "$SB/ts-state"
   stub tailscale 'echo "tailscale $*" >> "$SB/cmds.log"; st="$(cat "$SB/ts-state")"

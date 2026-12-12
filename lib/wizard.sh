@@ -103,6 +103,37 @@ wiz_remote_explain() {
   tui_say "You will sign in on your PHONE: I show a link and a QR code. No key or password is typed here or stored."
   tui_yesno "Set up Tailscale?" n
 }
+# wiz_prereq IDS: what the machine needs before the chosen modules can be installed, in WIZ_PKGS (apt packages), WIZ_LINGER (services at boot) and
+# WIZ_GROUPS (graphics access); only for container modules (the others install their own packages). Sets nothing when the machine is ready.
+WIZ_PKGS=""; WIZ_LINGER=0; WIZ_GROUPS=0
+wiz_prereq() {
+  local ids="$1" id cont=0 pk gpu=""
+  WIZ_PKGS=""; WIZ_LINGER=0; WIZ_GROUPS=0
+  for id in $ids; do hs_mod_read "$id" >/dev/null; [ "$MOD_KIND" = container ] && cont=1; done
+  [ "$cont" = 1 ] || return 0
+  for pk in podman curl; do _hs_pkg_installed "$pk" || WIZ_PKGS="$WIZ_PKGS $pk"; done
+  case " $WIZ_SETTINGS " in *" HOST_GPU=intel "*) for pk in intel-media-va-driver vainfo; do _hs_pkg_installed "$pk" || WIZ_PKGS="$WIZ_PKGS $pk"; done; gpu=intel ;; esac
+  WIZ_PKGS="${WIZ_PKGS# }"
+  [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || WIZ_LINGER=1
+  if [ -n "$gpu" ]; then id -nG 2>/dev/null | tr ' ' '\n' | grep -qx render && id -nG | tr ' ' '\n' | grep -qx video || WIZ_GROUPS=1; fi
+}
+# wiz_prereq_lines: the administrator steps in words, for the review screen
+wiz_prereq_lines() {
+  [ -z "$WIZ_PKGS" ] || printf 'Install the basics the containers need: %s (administrator rights)\n' "$WIZ_PKGS"
+  [ "$WIZ_LINGER" = 0 ] || printf 'Let your services start by themselves at boot (administrator rights)\n'
+  [ "$WIZ_GROUPS" = 0 ] || printf 'Let you use the graphics chip for video: add you to the render and video groups (administrator rights; takes effect after the next sign-in)\n'
+}
+# wiz_prereq_run: do them
+wiz_prereq_run() {
+  if [ -n "$WIZ_PKGS" ]; then
+    tui_say "Installing the basics: $WIZ_PKGS"
+    # shellcheck disable=SC2086
+    sudo NEEDRESTART_MODE=a DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $WIZ_PKGS >/dev/null || { tui_err "I could not install $WIZ_PKGS. Nothing else was started."; return 1; }
+  fi
+  [ "$WIZ_LINGER" = 0 ] || sudo loginctl enable-linger "$(id -un)" || { tui_err "I could not turn on lingering, so your services would not start at boot. Nothing else was started."; return 1; }
+  [ "$WIZ_GROUPS" = 0 ] || sudo usermod -aG render,video "$(id -un)" || tui_warn "I could not add you to the graphics groups: video will use the processor until you do."
+  return 0
+}
 # wiz_review IDS: the plan in plain words; returns 0 if the person says go
 wiz_review() {
   local ids="$1" id ram=0 addr k p lines=()
@@ -112,7 +143,9 @@ wiz_review() {
     lines+=("$(tui_emoji "$(wiz_emoji "$id")")$MOD_TITLE")
     for k in $MOD_PORTS; do p="${!k:-}"; [ -n "$p" ] && lines+=("      will be at http://$addr:$p"); done
   done
-  tui_box "This is what I will do" "${lines[@]}" "" "About $ram MB of memory in all. Nothing is installed until you say yes."
+  wiz_prereq "$ids"
+  local pre=(); while IFS= read -r a; do [ -z "$a" ] || pre+=("$a"); done < <(wiz_prereq_lines)
+  tui_box "This is what I will do" "${lines[@]}" "" "About $ram MB of memory in all. Nothing is installed until you say yes." ${pre[@]+"" "First, with your administrator password:" "${pre[@]}"}
   [ -z "$WIZ_SETTINGS$WIZ_DROP" ] || tui_say "Because of this computer I will also set:  ${WIZ_SETTINGS:-nothing}${WIZ_DROP:+   and leave out: $WIZ_DROP}"
   [ "$WIZ_DRY" = 0 ] || { tui_say "(dry run: nothing will be changed)"; return 1; }
   [ "$WIZ_YES" = 1 ] && return 0
@@ -124,6 +157,7 @@ wiz_install() {
   local ids="$1" cont="" sys="" id extra=()
   for id in $ids; do hs_mod_read "$id" >/dev/null; if [ "$MOD_KIND" = system ]; then sys="$sys $id"; else cont="$cont $id"; fi; done
   wiz_write_settings
+  wiz_prereq "$ids"; wiz_prereq_run || return 1
   export HS_DROP_UNITS="$WIZ_DROP"
   export HS_INTERNAL_PASSWORDS=generated   # the databases' passwords are made and kept, never asked for or shown: dominara db is the way in
   if [ -n "$sys" ]; then "$WIZ_HERE/scripts/module.sh" install ${sys# } || { tui_err "Something did not finish. Nothing else was started. Read the lines above, then run  $HS_BRAND_COMMAND add  again."; return 1; }; fi

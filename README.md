@@ -16,32 +16,69 @@
   <img alt="Kodi" src="https://img.shields.io/badge/Kodi-TV%20box%20and%20travel%20mode-17B2E7?logo=kodi&logoColor=white&style=for-the-badge">
 </p>
 
-# 🏠 Build your own home server
+# 🏠 Dominara: your own server, in your own home
 
-Your **movies, photos and files on a used mini PC you own**, reachable from any device. Jellyfin (media), Immich (photos), Nextcloud (files), Samba (shared folders)
-Grafana + Prometheus (health), an optional **Cockpit** web console (manage the whole box from a browser) and a **Kodi TV-box mode** (plug it into a TV for travel, use a USB remote), all rootless Podman containers or plain Ubuntu packages described by the files in this repo.
+Your **movies, photos and files on a used mini PC you own**, reachable from any device, **set up and managed by one command**: `dominara`. It asks what you want, looks at your computer, shows you the plan, installs it, and later adds, repairs or **cleanly removes** any of it, keeping your data unless you say otherwise. Jellyfin (media), Immich (photos), Nextcloud (files), Samba (shared folders), Grafana and Prometheus (health), a Cockpit web console, a Kodi TV-box mode and Tailscale remote access, as rootless Podman containers and plain Ubuntu packages, all described by the files in this repo.
 
-**Time:** about 1 to 2 hours, plus about 7 GB of downloads. **Status:** running on my own mini PC; built from a blank Ubuntu install on fresh VMs, the latest in 5 minutes with `scripts/bootstrap.sh`, and it survives a reboot.
-**Not included:** alerts, and backups (optional tooling, tested on a VM, paused on mine). [Details and history](https://github.com/stingrayzboy/homeserver/wiki).
+> ⭐ **If this saves you an afternoon, please [star the repo](https://github.com/stingrayzboy/homeserver)**: it is how other people find it. 🤝 **It is community-run and open source only, and it gets better when more people try it.** Hardware we have not tried, a bug, a clearer sentence, a new module: see [**Contributing**](#-help-make-it-better) below.
 
-## 🧰 What you need
+**Time:** about 15 minutes after Ubuntu is installed, plus about 7 GB of downloads. **Status:** running on my own mini PC; installed from a blank Ubuntu on fresh VMs many times. **Honest limits:** [read them](#-honest-limits) before you trust it with anything you care about.
 
-- A **used mini PC**: x86, **8 GB of RAM (tight with Immich; 16 GB is comfortable)**, an SSD of 256 GB or more, wired Ethernet. Mine is an HP EliteDesk 800 G4 Mini (i5-8500T); Dell OptiPlex Micro and Lenovo Tiny should work (untested).
-  An Intel CPU with integrated graphics also gives you hardware video transcoding.
-- A **USB stick** (8 GB) and **another computer** to install from and to log in over SSH.
-- Comfort copying commands into a terminal. Nice to have: a small UPS, a free [Tailscale](https://tailscale.com) account for remote access.
+## 🚀 Install
 
-## 🪜 Quick start
+**1. Install Ubuntu Server 26.04 LTS** on a used mini PC (x86, 8 GB of RAM or more, an SSD of 256 GB or more, wired Ethernet). Write the ISO to a USB stick (balenaEtcher), boot from it, choose the minimal install, tick **Install OpenSSH server**, and **on the storage screen set `ubuntu-lv` to the maximum size** (the default leaves half the disk unused; `dominara` checks this and tells you how to fix it). Give the server a **DHCP reservation** on your router, then `ssh <user>@<server-ip>`.
 
-Replace `<user>` and `<server-ip>` with your user name and the server's address (on your router's device list).
+**2. Get the tools and start the wizard** (on the server):
 
-### 1. Install Ubuntu Server 26.04 LTS
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/stingrayzboy/homeserver.git ~/homeserver-config && cd ~/homeserver-config
+scripts/install-command.sh && ~/.local/bin/dominara
+```
 
-Write the Ubuntu Server ISO to the stick (balenaEtcher), boot from it (HP: **F9** boot menu, **F10** BIOS), choose the minimal install, tick **Install OpenSSH server**, set a hostname and user.
-**On the storage screen, edit `ubuntu-lv` and set its size to the maximum**: the default leaves half the disk unused (fixable later with
-`sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`). Reboot, remove the stick, then `ssh <user>@<server-ip>`. Give the server a **DHCP reservation** on your router so its address never changes.
+<details>
+<summary>The one-line installer (when a release is published)</summary>
 
-> ✅ `df -h /` shows close to your whole disk. You do not have to remember this: **`scripts/bootstrap.sh` starts with a storage check (`scripts/preflight.sh`) and refuses to go on** if part of the disk is unused, a drive in `/etc/fstab` is not mounted, the disk is read-only or space is short (below).
+Each release carries an installer that downloads that exact release, **checks it against its checksum**, refuses anything that does not match, never touches a folder it did not make, and starts the wizard:
+
+```bash
+wget -qO- https://github.com/stingrayzboy/homeserver/releases/download/v<version>/install.sh | bash
+```
+
+Prefer to read it first? `wget -O install.sh <the same address>; less install.sh; bash install.sh`. Releases are made with `scripts/make-release.sh` and published by a person; none is published yet, which is why step 2 above uses `git clone`.
+</details>
+
+**3. Answer the questions.** The wizard looks at your computer (memory, disk, graphics, network, ports) and says what that means in plain words, asks what you want the server to do (movies, photos, files, shared folders, TV box, charts, web console, backups, remote access), shows **the plan** (what will be installed, where, how much memory, and the administrator steps), and **does nothing until you say yes**. Then it installs, and ends with **"Your turn"**: the few things only you can do in a browser or on a phone, with a tick that turns green when the server sees you did them.
+
+## 🛠️ Managing your server
+
+After the first run the command is on your PATH. **Everything you do later is one of these:**
+
+| Command | What it does |
+| --- | --- |
+| `dominara` | the guided setup on a new server; **your server today** on one that is already set up |
+| `dominara status` | what is installed and running, where it came from, and the address of each service |
+| `dominara next` | **what is left for you to do**, with live ticks; also saved as `~/SERVER-NEXT-STEPS.txt`, with a QR code for your phone if `qrencode` is installed |
+| `dominara add [module]` | add something later (a list to tick when you name none) |
+| `dominara remove [module]` | take something off: **keeps your data by default**; deleting it needs you to type the module's name, and can copy it somewhere first |
+| `dominara repair` | start what is installed but not running |
+| `dominara db immich\|nextcloud shell\|dump\|reset-password` | the way into the databases (their passwords are generated; **you never type them**) |
+| `dominara probe` | what this computer is, and what the server should do about it |
+| `dominara module ...` | the engine underneath, with every option (`--dry-run`, `--yes`, `--all` ...) |
+| `dominara help` | the same list, on the server |
+
+Every screen takes `--plain` (no colour or boxes: for screen readers and slow connections), `--dry-run` (show the plan and change nothing) and `--yes` (do not ask to confirm). The modules are `media` (Jellyfin), `photos` (Immich), `files` (Nextcloud), `monitoring`, `settop` (the Kodi TV box), `nas` (shared folders), `console` (Cockpit), `remote` (Tailscale) and `backup`.
+
+**What removal promises:** it shows every step first (`--dry-run` stops there); stops and removes the containers, their unit files, images and old image layers (an image another module uses is kept) and networks; **keeps your data unless you ask for it to go**; **never follows a link or crosses a mounted drive**; refuses to remove something another installed module needs; removes **only packages this project installed** (a server built before receipts asks for `--remove-packages`); and **never touches the backup drive, its repository or the encryption password file**. If it is interrupted, run it again and it finishes.
+
+**Remote access** (`dominara add remote`) explains itself on a screen of its own and defaults to no. It signs in **with your phone** (a link and a QR code): no key or password is ever typed or stored, and public sharing (Funnel), exit nodes and subnet routing stay off. Removing it signs the computer out first, hands services back to your home network, and tells you the one step that is yours: delete the machine from your Tailscale admin page. *The newest part, and the one most in need of testing on a real phone: see the honest limits.*
+
+**The databases.** Immich's and Nextcloud's database passwords are generated, kept in private files (mode 600) and never shown, because nobody should invent or remember them. If you ever need in, `dominara db <name> shell` opens a database prompt, `dump` writes a private copy, and `reset-password` changes the password everywhere it lives (for Nextcloud that includes the copy in its own `config.php`) and proves it works. Never change one by editing a file.
+
+<details>
+<summary>Prefer to do it all by hand? The original step-by-step.</summary>
+
+Everything the wizard does is a script you can run yourself. The packages, the storage check, `bootstrap.sh`, the shared folders and the addresses:
 
 ### 2. Install packages and get this repo (on the server)
 
@@ -102,6 +139,8 @@ sudo systemctl restart smbd
 
 Mac: Finder, Go, Connect to Server, `smb://<server-ip>`. Windows: `\\<server-ip>`.
 
+</details>
+
 ## ⚙️ Settings
 
 The numbers the scripts use (where the backup drive is mounted, how many snapshots to keep, how much free space the install needs, the server's address) are **settings**, each with a default equal to what the scripts always did, so you change nothing unless you want to.
@@ -113,36 +152,9 @@ scripts/config.sh check     # find a typo or a wrong value: names the file and t
 
 To change one, put a line in `~/.config/homeserver/<file>.conf` (this machine) or `config/local/<file>.conf` (this checkout, not committed), for example `RETAIN_DAILY=14` in `backup.conf`, `SVC_IMMICH_SERVER_MEMORY_MAX=3g` (a memory limit) or `SERVICES_ENABLED="jellyfin nextcloud"` (which services run) in `services.conf`; then run `scripts/bootstrap.sh`, which writes the small drop-in files (`PORT_GRAFANA=3300` in `network.conf` moves a web page to another port and every place that used the number follows it; `EXPOSE_GRAFANA=localhost` keeps a page off your network; `BACKUP_SCHEDULE="*-*-* 02:00:00"` in `backup.conf` moves the backup; `PROM_RETENTION=90d` in `monitoring.conf` keeps metrics longer) and tells you which service to restart (it never restarts or stops anything itself); or set the variable for one run (`RETAIN_DAILY=14 backup/backup.sh`). The allowed settings and their defaults are in `config/*.example.conf`. A file is read, never run, and a mistake stops the script before it changes anything. **Passwords never go in these files**: names that look like secrets are refused. Design and roadmap: [`docs/PLATFORM_PLAN.md`](docs/PLATFORM_PLAN.md).
 
-## 🧩 Choose only what you need
+## ➕ Extras
 
-The server is built from **modules**: Jellyfin (media), Immich (photos), Nextcloud (files), monitoring (Grafana and Prometheus), and the extras (the TV box, shared folders, the web console, remote access, backups). By default `scripts/bootstrap.sh` installs all four container modules, as it always did. To install fewer:
-
-```bash
-scripts/module.sh list                 # what each module is, in plain words, and what it needs
-scripts/module.sh select media files   # install only these next (their database and cache come with them)
-scripts/bootstrap.sh
-scripts/module.sh status               # what is installed and running, per module
-```
-
-`select --clear` goes back to every module. Choosing fewer **never removes** anything that is already installed. `scripts/module.sh adopt` records what a server built the README way contains, as receipts.
-
-### Taking a module off the server
-
-```bash
-scripts/module.sh remove photos --dry-run     # the plan: every step, nothing changed
-scripts/module.sh remove photos --yes         # remove it, KEEP your photos and passwords
-scripts/module.sh remove photos --delete-data --confirm-delete photos --yes   # remove it and DELETE its data
-scripts/module.sh remove --all --yes          # every module, the ones that need others first
-```
-
-The same works for the extras: `scripts/module.sh install nas` (shared folders), `console` (the web page), `settop` (Kodi; `-- --vm` on a test VM) and `backup` (`-- --device /dev/sdX`), and `remove` takes them off. These touch the machine itself, so steps that need `sudo` say so in the plan. **Only packages this project installed are removed** (an old install that has no record asks for `--remove-packages`), `--autoremove` also clears what was installed only for them, the Kodi account and your saved settings stay unless you delete the data, and **the backup drive, its repository and the encryption password file are never touched**. Remote access (Tailscale) is the next phase.
-
-Removal stops the containers, takes out the unit files and generated drop-ins, removes the images (and old image layers) that no other installed module uses, removes the module's network, and takes the module out of what bootstrap installs, so it does not come back. **Your data is kept unless you ask for it to be deleted**, deleting needs the module's name typed (or `--confirm-delete`), `--copy-to DIR` makes a checked copy first, and links and mounted drives are never followed. If it is interrupted, run the same command again. `scripts/module.sh install photos` adds a module back, and picks up the data that was kept.
-
-## ➕ Extras (all optional, each a short copy-paste block)
-
-On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**, a **web console ([Cockpit](https://cockpit-project.org): graphs, logs, updates, terminal and containers in your browser)**, **remote access (Tailscale)** and Nextcloud's address list, **SSH keys only**.
-**Backups** have their own [page](https://github.com/stingrayzboy/homeserver/wiki/Backups): `scripts/setup-backup.sh` makes a nightly, encrypted, restore-tested backup to a USB drive. It stopped my own small server twice from heat, so do the first run in a cool room.
+On the wiki's **[Extras page](https://github.com/stingrayzboy/homeserver/wiki/Extras)**: hardware transcoding, **disk health (SMART)**, **GPU and heat graphs**. **Backups** have their own [page](https://github.com/stingrayzboy/homeserver/wiki/Backups): `dominara add backup` (or `scripts/setup-backup.sh`) makes a nightly, encrypted, restore-tested backup to a USB drive. It stopped my own small server twice from heat, so do the first run in a cool room.
 
 ## 🔄 Keeping it running
 
@@ -180,18 +192,45 @@ scripts/setup-kodi.sh --undo     # take it away again
 
 **Status: works on the real mini PC** (an HP EliteDesk 800 G4 Mini with a 1080p monitor, keyboard and mouse). **Not tested yet:** 4K, HEVC and HDR on a TV, the sound level on a TV, and a real USB remote. The measured timings, the nuances and the screenshots are in [`docs/KODI_APPLIANCE.md`](docs/KODI_APPLIANCE.md), the evidence in [`docs/KODI_HARDWARE_CHECKS.md`](docs/KODI_HARDWARE_CHECKS.md) and the [wiki page](https://github.com/stingrayzboy/homeserver/wiki/Kodi-TV-Box).
 
+## 🤝 Help make it better
+
+This is a **community-run, open-source** project, and it is only as good as the number of different machines and people it has met. **You do not need to write code to help:**
+
+- ⭐ **Star the repo** so others can find it, and tell one person who wants their own server.
+- 🧪 **Try it on your hardware** and tell us what happened, good or bad: an AMD or NVIDIA machine, a Raspberry Pi or other ARM board, an old PC, a Wi-Fi-only laptop. The hardware step has fixtures for eleven kinds of machine; **a twelfth is a very welcome contribution** (see [`tests/fixtures/machines`](tests/fixtures/machines)).
+- 🐛 **Report a bug** or a confusing sentence: [open an issue](https://github.com/stingrayzboy/homeserver/issues). Say what you ran, what you expected and what happened; never paste a password.
+- 📝 **Improve the words.** The wizard speaks to people who have never used a terminal. If anything is unclear to you, it is unclear to them.
+- 🧩 **Add a module.** A module is a folder (`modules/<name>/module.conf` and `next-steps.txt`) and a test: no wizard code to edit. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- 🔒 **Review the safety rules** (removal, passwords, the installer). The ones that matter most are written down in [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to run the tests (on a Linux VM, never on your own computer), the few rules that never bend, and how a change goes from idea to merged.
+
+## ⚠️ Honest limits
+
+- **One copy of your data on a USB drive in the same room is not a backup strategy.** The backup tooling is tested on VMs and **paused on my own server** (the first run overheated it). It only counts once the weekly restore test has passed.
+- Tested on **Intel** machines and VMs. AMD, NVIDIA and ARM paths are untested on real hardware.
+- **Remote access** is fully tested with stand-ins and up to the phone sign-in on a real machine; **the approval on a real phone and the sign-out against a real account are not yet verified.** Treat sign-out as unproven until someone has done it end to end.
+- The Kodi TV box is verified at 1080p H.264; 4K, HEVC, HDR, a real USB remote and HDMI-CEC are not.
+- It is a hobby project written down as I learned it, **with no warranty.** Back up before you trust it with anything you care about.
+
 ## 📚 More
 
-[Wiki](https://github.com/stingrayzboy/homeserver/wiki): [Why Podman and Quadlet](https://github.com/stingrayzboy/homeserver/wiki/Why-Podman-and-Quadlet) · [Hardware and buying guide](https://github.com/stingrayzboy/homeserver/wiki/Hardware-and-Buying-Guide) · [Monitoring](https://github.com/stingrayzboy/homeserver/wiki/Monitoring) · [Backups](https://github.com/stingrayzboy/homeserver/wiki/Backups) · [Network audit](https://github.com/stingrayzboy/homeserver/wiki/Network-Audit) · [Clean-install test report](https://github.com/stingrayzboy/homeserver/wiki/Clean-Install-Test-Report) · [Roadmap](https://github.com/stingrayzboy/homeserver/wiki/Roadmap).
+[Wiki](https://github.com/stingrayzboy/homeserver/wiki): [Why Podman and Quadlet](https://github.com/stingrayzboy/homeserver/wiki/Why-Podman-and-Quadlet) · [Hardware and buying guide](https://github.com/stingrayzboy/homeserver/wiki/Hardware-and-Buying-Guide) · [Monitoring](https://github.com/stingrayzboy/homeserver/wiki/Monitoring) · [Settings](https://github.com/stingrayzboy/homeserver/wiki/Settings) · [Troubleshooting](https://github.com/stingrayzboy/homeserver/wiki/Troubleshooting) · [Roadmap](https://github.com/stingrayzboy/homeserver/wiki/Roadmap)
 
 | Path | What |
 | --- | --- |
+| `scripts/dominara`, `scripts/wizard.sh`, `lib/wizard.sh` | the command and the wizard's screens (`brand.conf` names the product and command) |
+| `scripts/module.sh`, `lib/lifecycle.sh`, `modules/` | the engine: what each module is, and install, repair and remove |
+| `scripts/probe.sh`, `lib/probe.sh` | the hardware step and its rules |
+| `scripts/db.sh` | the way into the databases |
+| `lib/tui.sh` | the terminal library (boxes, lists, prompts) with fallbacks for any terminal |
+| `install.sh`, `scripts/make-release.sh` | the one-line installer and release tooling |
 | `quadlet/` | One `.container` per service (plus the networks) |
-| `scripts/` | `bootstrap.sh` (first setup), `check.sh`, `setup-secrets.sh`, `deploy.sh`, `drift.sh`, `setup-backup.sh`, `setup-kodi.sh` (optional TV-box mode) |
+| `scripts/` | also `bootstrap.sh` (installs the chosen containers), `check.sh`, `setup-*.sh`, `deploy.sh`, `drift.sh` |
 | `monitoring/`, `host/`, `env/`, `systemd-user/`, `backup/` | Configs, dashboards, examples to adapt (placeholders, never real identifiers), secret templates, timers, backup scripts |
-| `docs/` | `RUNBOOK.md` (rebuild, update, rollback), `HARDWARE_ACCELERATION.md`, `KODI_APPLIANCE.md` (TV-box mode, with screenshots) |
+| `docs/` | `PROJECT_CONTEXT.md` (everything we know and why), `WIZARD_PLAN.md`, `PLATFORM_PLAN.md`, `RUNBOOK.md`, `HARDWARE_ACCELERATION.md`, `KODI_APPLIANCE.md` |
 | `AGENTS.md` | Rules for an AI agent that helps build or run the server |
 
-**Build it with an AI agent.** Open this repo in Claude Code, Cursor or Codex and point it at [`AGENTS.md`](AGENTS.md); try *"Read AGENTS.md and README.md. Check whether my server is ready for step 3. Only run read-only commands."* Keep your hands on the human parts (the installer, your router, passwords) and on anything that deletes data.
+**Build it with an AI agent.** Open this repo in Claude Code, Cursor or Codex and point it at [`AGENTS.md`](AGENTS.md); try *"Read AGENTS.md and README.md. Check whether my server is ready. Only run read-only commands."* Keep your hands on the human parts (the installer, your router, passwords) and on anything that deletes.
 
-*A hobby project written down as I learned it, with no warranty. Back up before you trust it with anything you care about.*
+*Thank you for trying it. If it works for you, a ⭐ helps the next person find it.*
