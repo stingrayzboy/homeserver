@@ -8,6 +8,7 @@ setup() {
   : > "$SB/remote.sums"; : > "$SB/remote.out"
   stub ssh 'cat > /dev/null 2>&1 || true   # drain the tar stream drift sends
   case "$*" in
+    *"config.sh"*"get SERVICES_ENABLED"*) [ -z "$SRV_ENABLED" ] || echo "$SRV_ENABLED" ;;
     *sha256sum*) cat "$SB/remote.sums" ;;
     *"mktemp -d"*) echo /tmp/rdir ;;
     *remote.sh*) cat "$SB/remote.out" ;;
@@ -122,5 +123,24 @@ test_optional_units_named_in_the_setting_are_expected_on_the_server_too() {
 test_the_grafana_checks_use_the_servers_own_port_setting() {
   require_linux || return 0; setup; clean_sums; drift; assert_file_has "$SB/remote.sh.sent" 'scripts/config.sh" get PORT_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '$ghost:$gport/api/health'
   assert_file_has "$SB/remote.sh.sent" 'EXPOSE_GRAFANA'; assert_file_has "$SB/remote.sh.sent" '[ -n "$ghost" ] || ghost=127.0.0.1'; assert_file_lacks "$SB/remote.sh.sent" '127.0.0.1:3000'; assert_called 'tar -xf - -C /tmp/rdir'; assert_file_has "$FAKE/scripts/drift.sh" 'scripts/render-units.sh scripts/config.sh'
+}
+# ---- a server with only some modules (W0) ----
+only_jellyfin_on_the_server() { rm -rf "$SB/remote_quadlet"; mkdir -p "$SB/remote_quadlet"; cp "$REPO/quadlet/jellyfin.container" "$SB/remote_quadlet/"; export SRV_ENABLED=jellyfin; }
+test_a_server_with_only_the_media_module_is_not_reported_as_missing_the_others() {
+  require_linux || return 0; setup; only_jellyfin_on_the_server; clean_sums; clean_remote; drift; assert_not_out "Only in"; assert_out "all 1 unit files match"; assert_not_out "could not read the server's settings"
+}
+test_files_that_belong_to_a_service_the_server_does_not_have_are_not_expected() {
+  require_linux || return 0; setup; only_jellyfin_on_the_server; clean_sums; clean_remote; drift
+  assert_out "monitoring/alloy.alloy: not checked (alloy is not one of this server's services)"; assert_out "monitoring/grafana/dashboards/logs.json: not checked (grafana is not one of this server's services)"; assert_not_out "missing on the server"
+}
+test_the_units_the_servers_own_settings_do_not_ask_for_are_drift_when_they_are_there() {
+  require_linux || return 0; setup; export SRV_ENABLED=jellyfin; clean_sums; clean_remote; drift; assert_rc 1; assert_out "differ from git"; assert_out "Only in"
+}
+test_when_the_servers_settings_cannot_be_read_every_unit_is_expected_and_it_says_so() {
+  require_linux || return 0; setup; unset SRV_ENABLED; clean_sums; clean_remote; drift; assert_out "could not read the server's settings, so every unit in git is expected"; assert_out "all 16 unit files match"
+}
+test_the_remote_check_is_told_which_units_are_wanted_and_skips_grafana_without_it() {
+  require_linux || return 0; setup; only_jellyfin_on_the_server; clean_sums; clean_remote; drift; assert_file_has "$SB/remote.sh.sent" 'wanted="$2"'; assert_file_has "$SB/remote.sh.sent" "Grafana is not one of the services on this server"
+  assert_called "remote.sh /tmp/rdir ' jellyfin '"
 }
 run_tests "$@"

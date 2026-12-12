@@ -278,4 +278,56 @@ test_a_setting_that_cannot_be_met_stops_bootstrap_before_anything_is_changed() {
   require_linux || return 0; setup; usercfg network 'EXPOSE_GRAFANA=tailscale'; boot; assert_rc 1; assert_err "EXPOSE_GRAFANA=tailscale, but this machine has no Tailscale address"
   assert_no_file "$HOME/homeserver"; assert_no_file "$HOME/homelab"; assert_no_file "$(U)"
 }
+# ---- modules (W0): only what was chosen is installed ----
+choose() { mkdir -p "$HOME/.config/homeserver/wizard"; printf 'SERVICES_ENABLED="%s"\n' "$1" > "$HOME/.config/homeserver/wizard/services.conf"; }
+installed() { ls "$(U)" | grep -v '\.d$' | LC_ALL=C sort | tr '\n' ' '; }
+test_media_alone_installs_jellyfin_and_nothing_else() {
+  require_linux || return 0; setup; choose jellyfin; boot; assert_rc 0
+  assert_eq "jellyfin.container " "$(installed)" "units installed"; assert_file "$(U)/jellyfin.container.d/10-local.conf"
+  assert_dir "$HOME/homeserver/media/movies"; assert_dir "$HOME/homeserver/media/homevideos"; assert_dir "$HOME/homeserver/shared"
+  assert_no_file "$HOME/homeserver/data/photos"; assert_no_file "$HOME/homeserver/appdata"; assert_no_file "$HOME/homelab"
+  assert_out "none of the modules you chose needs a password file"; assert_not_called 'podman unshare'; assert_not_called 'setup-secrets'
+}
+test_photos_alone_installs_immich_with_its_database_cache_and_network_and_only_its_passwords() {
+  require_linux || return 0; setup; choose "immich-server immich-machine-learning"; boot; assert_rc 0
+  assert_eq "immich-database.container immich-machine-learning.container immich-redis.container immich-server.container immich.network " "$(installed)"
+  assert_dir "$HOME/homeserver/data/photos"; assert_file "$HOME/homeserver/appdata/immich/server.env"; assert_file "$HOME/homeserver/appdata/immich/postgres.env"
+  assert_no_file "$HOME/homeserver/appdata/nextcloud"; assert_no_file "$HOME/homeserver/appdata/grafana"; assert_no_file "$HOME/homeserver/media"; assert_no_file "$(U)/jellyfin.container.d"
+}
+test_files_alone_installs_nextcloud_its_database_cache_and_network() {
+  require_linux || return 0; setup; choose nextcloud; boot; assert_rc 0
+  assert_eq "nextcloud-database.container nextcloud-redis.container nextcloud.container nextcloud.network " "$(installed)"; assert_file "$HOME/homeserver/appdata/nextcloud/server.env"; assert_file "$HOME/homeserver/appdata/nextcloud/postgres.env"
+  assert_no_file "$HOME/homeserver/appdata/immich"; assert_dir "$HOME/homeserver/data/nextcloud"
+}
+test_monitoring_alone_installs_the_stack_its_configs_and_the_owners() {
+  require_linux || return 0; setup; choose "prometheus grafana loki alloy"; boot; assert_rc 0
+  assert_eq "alloy.container grafana.container loki.container monitoring.network node-exporter.container prometheus.container " "$(installed)"
+  local L="$HOME/homelab/monitoring"; assert_file "$L/prometheus/prometheus.yml"; assert_file "$L/loki-config.yml"; assert_file "$L/alloy.alloy"; assert_file "$L/grafana-provisioning/dashboards/performance.json"; assert_file "$HOME/homeserver/appdata/grafana/grafana.env"
+  assert_called 'podman unshare chown -R 65534:65534'; assert_called 'podman unshare chown -R 472:0'; assert_called 'podman unshare chown -R 10001:10001'; assert_no_file "$HOME/homeserver/appdata/immich"; assert_no_file "$(U)/jellyfin.container.d"
+}
+test_two_modules_install_exactly_the_union() {
+  require_linux || return 0; setup; choose "jellyfin nextcloud"; boot; assert_rc 0
+  assert_eq "jellyfin.container nextcloud-database.container nextcloud-redis.container nextcloud.container nextcloud.network " "$(installed)"; assert_file "$HOME/homeserver/appdata/nextcloud/server.env"; assert_no_file "$HOME/homeserver/appdata/grafana"
+}
+test_choosing_more_later_adds_to_what_is_there_without_touching_it() {
+  require_linux || return 0; setup; choose jellyfin; boot; assert_rc 0; local f="$(U)/jellyfin.container" t; touch -d '2020-01-01 00:00:00' "$f"; t=$(stat -c %Y "$f")
+  echo "my movie" > "$HOME/homeserver/media/movies/a.txt"; choose "jellyfin immich-server immich-machine-learning"; boot; assert_rc 0
+  assert_file "$(U)/immich-server.container"; assert_file "$HOME/homeserver/appdata/immich/server.env"; assert_eq "$t" "$(stat -c %Y "$f")" "the module that was already there was rewritten"; assert_eq "my movie" "$(cat "$HOME/homeserver/media/movies/a.txt")"
+}
+test_taking_a_module_out_of_the_choice_removes_nothing() {
+  require_linux || return 0; setup; boot; assert_rc 0; local before; before="$(installed)"; choose jellyfin; boot; assert_rc 0; assert_eq "$before" "$(installed)" "bootstrap removed an installed unit: removal is a separate, asked-for step"
+  assert_file "$HOME/homeserver/appdata/grafana/grafana.env"
+}
+test_no_secrets_still_skips_the_passwords_for_a_chosen_module() {
+  require_linux || return 0; setup; choose nextcloud; boot --no-secrets; assert_rc 1; assert_out "MISSING password file"; assert_err "fix the lines above"; assert_out "skipped (--no-secrets)"
+}
+test_the_module_selection_command_and_bootstrap_work_together() {
+  require_linux || return 0; setup; run bash "$FAKE/scripts/module.sh" select media --units "$FAKE/quadlet"; assert_rc 0; boot; assert_rc 0; assert_eq "jellyfin.container " "$(installed)"
+}
+test_live_runs_record_a_receipt_for_each_module_installed_and_test_mode_records_none() {
+  require_linux || return 0; setup; choose "jellyfin nextcloud"; boot; assert_rc 0; assert_no_file "$HOME/.config/homeserver/receipts"
+  live; choose "jellyfin nextcloud"; run bash "$B" --no-start; assert_rc 0; local R="$HOME/.config/homeserver/receipts"
+  assert_file "$R/media.receipt"; assert_file "$R/files.receipt"; assert_no_file "$R/photos.receipt"; assert_no_file "$R/monitoring.receipt"
+  assert_file_has "$R/files.receipt" "SOURCE=installer"; assert_file_has "$R/files.receipt" 'UNITS="nextcloud nextcloud-database nextcloud-redis"'; assert_file_has "$R/media.receipt" 'UNITS="jellyfin"'
+}
 run_tests "$@"

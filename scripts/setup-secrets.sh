@@ -4,7 +4,9 @@
 #   scripts/setup-secrets.sh                 ask for each secret; press Enter to have a strong random one generated and shown to you
 #   scripts/setup-secrets.sh --generate      ask nothing: generate everything (also what happens when no person is at the keyboard)
 #   scripts/setup-secrets.sh --generate --print     the same, and show the generated passwords on screen
-#   options:  --templates DIR   where the *.env.example files are   (default: ../env next to this script, or next to it)
+#   options:  --only LIST       only for these groups (comma separated: immich,nextcloud,grafana); the default is all three, and
+#                               bootstrap.sh passes the ones for the modules you chose
+#             --templates DIR   where the *.env.example files are   (default: ../env next to this script, or next to it)
 #             --target DIR      where the env files go              (default: ~/homeserver/appdata)
 #             --address IP      the address you use to reach Nextcloud (default: this machine's first address)
 #
@@ -18,11 +20,12 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-templates=""; target="$HOME/homeserver/appdata"; address=""; generate=0; print=0
+templates=""; target="$HOME/homeserver/appdata"; address=""; generate=0; print=0; only="immich,nextcloud,grafana"
 while [ $# -gt 0 ]; do
   case "$1" in
     --generate) generate=1 ;;
     --print) print=1 ;;
+    --only) only="$2"; shift ;;
     --templates) templates="$2"; shift ;;
     --target) target="$2"; shift ;;
     --address) address="$2"; shift ;;
@@ -97,6 +100,10 @@ NS="$target/nextcloud/server.env"; NP="$target/nextcloud/postgres.env"
 GR="$target/grafana/grafana.env"
 
 st_immich=$(group_state "$IS" "$IP"); st_nc=$(group_state "$NS" "$NP"); st_gr=$(group_state "$GR")
+want() { case ",$only," in *",$1,"*) return 0 ;; esac; return 1; }
+for g in $(echo "$only" | tr ',' ' '); do case "$g" in immich|nextcloud|grafana) ;; *) echo "unknown group in --only: $g (immich, nextcloud, grafana)" >&2; exit 2 ;; esac; done
+# a group that was not asked for counts as done
+want immich || st_immich=complete; want nextcloud || st_nc=complete; want grafana || st_gr=complete
 
 if [ "$st_immich" = complete ] && [ "$st_nc" = complete ] && [ "$st_gr" = complete ]; then
   say "All env files already exist and are filled in. Nothing to do. (Existing files are never overwritten.)"; exit 0
@@ -126,12 +133,12 @@ record() { # record "what" "where"
   if [ "$source_of" = generated ]; then reveal+=("$1|$answer|$2"); fi
 }
 
-if [ "$st_immich" = absent ]; then
+if want immich && [ "$st_immich" = absent ]; then
   ask "Immich (photos) database password"; pw="$answer"; record "Immich database password" "$IS and $IP"
   mk immich-server "$IS"; mk immich-postgres "$IP"
   set_kv "$IS" DB_PASSWORD "$pw"; set_kv "$IP" POSTGRES_PASSWORD "$pw"
 fi
-if [ "$st_nc" = absent ]; then
+if want nextcloud && [ "$st_nc" = absent ]; then
   ask "Nextcloud database password"; pw="$answer"; record "Nextcloud database password" "$NS and $NP"
   ask "Nextcloud admin password (you sign in to Nextcloud with this; user name: admin)"; apw="$answer"; record "Nextcloud admin login (user: admin)" "$NS"
   if [ -z "$address" ]; then
@@ -143,7 +150,7 @@ if [ "$st_nc" = absent ]; then
   set_kv "$NS" POSTGRES_PASSWORD "$pw"; set_kv "$NP" POSTGRES_PASSWORD "$pw"
   set_kv "$NS" NEXTCLOUD_ADMIN_PASSWORD "$apw"; set_kv "$NS" NEXTCLOUD_TRUSTED_DOMAINS "$address"
 fi
-if [ "$st_gr" = absent ]; then
+if want grafana && [ "$st_gr" = absent ]; then
   ask "Grafana (dashboards) admin password (user name: admin)"; pw="$answer"; record "Grafana admin login (user: admin)" "$GR"
   mk grafana "$GR"; set_kv "$GR" GF_SECURITY_ADMIN_PASSWORD "$pw"
 fi
@@ -156,8 +163,8 @@ for f in "$IS" "$IP" "$NS" "$NP" "$GR"; do
   m=$(ls -l "$f" | cut -c1-10); [ "$m" = "-rw-------" ] || { say "PROBLEM: $f is not private ($m)" >&2; bad=1; }
 done
 val() { grep "^$2=" "$1" | head -1 | cut -d= -f2-; }
-[ "$(val "$IS" DB_PASSWORD)" = "$(val "$IP" POSTGRES_PASSWORD)" ] || { say "PROBLEM: the two Immich passwords differ" >&2; bad=1; }
-[ "$(val "$NS" POSTGRES_PASSWORD)" = "$(val "$NP" POSTGRES_PASSWORD)" ] || { say "PROBLEM: the two Nextcloud database passwords differ" >&2; bad=1; }
+if [ -f "$IS" ] && [ -f "$IP" ]; then [ "$(val "$IS" DB_PASSWORD)" = "$(val "$IP" POSTGRES_PASSWORD)" ] || { say "PROBLEM: the two Immich passwords differ" >&2; bad=1; }; fi
+if [ -f "$NS" ] && [ -f "$NP" ]; then [ "$(val "$NS" POSTGRES_PASSWORD)" = "$(val "$NP" POSTGRES_PASSWORD)" ] || { say "PROBLEM: the two Nextcloud database passwords differ" >&2; bad=1; }; fi
 [ "$bad" = 0 ] || exit 1
 
 rule

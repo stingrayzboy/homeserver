@@ -366,6 +366,16 @@ The order changed with the lifecycle requirements: **the engine that adds and re
 | **W6 guided next steps** | per-module `next-steps.txt`, live checks, `~/SERVER-NEXT-STEPS.txt`, the QR code | each checklist verified by doing it by hand on the VM |
 | **W7 distribution and matrix** | `install.sh`, the release and checksum process, the docs and wiki, the fresh-VM matrix, the wording pass | the one-liner works on a fresh VM from a real release; a person who has never used a terminal completes it (a real trial) |
 
+## 10b. W0, as built
+
+W0 (modules and inventory) is in this repository. What it does, and where it differs from the plan above:
+
+- **Nine manifests** (`modules/*/module.conf`: media, photos, files, monitoring are `container`; settop, nas, console, remote, backup are `system`), read by `lib/modules.sh` in the same flat, never-run format as the settings. A test asserts every unit belongs to exactly one module and that the default install is exactly the files in `quadlet/`.
+- **`scripts/module.sh`** with `list`, `status` (every starting state), `adopt`, `receipt` and `select`. **It installs and removes nothing**; it records receipts and writes the wizard's one answer, `SERVICES_ENABLED`, in the new **wizard settings layer** (`~/.config/homeserver/wizard/<group>.conf`, between the defaults and the person's own files).
+- **`bootstrap.sh` installs only the chosen modules**: units and the networks they need, folders, owners, monitoring configs, the Jellyfin and GPU files, and password files (`setup-secrets.sh --only`). Choosing fewer never removes what is installed. With the default choice it does what it always did.
+- **`drift.sh`** asks the server for its own `SERVICES_ENABLED` and expects those units (and files that belong to them) only; `check.sh` and `render-units.sh` already followed it.
+- **Receipts** are written by `bootstrap.sh` (live runs only, `SOURCE=installer`) and by `module.sh adopt` (`SOURCE=inferred`, with `PACKAGES_UNPROVEN`, which removal will ask about). **Differences from the plan:** a receipt records what is there when it is written; it does not yet record which folders the installer itself created (that arrives with the install engine in W1, which is also where "what existed before" is captured properly). `--answers FILE` was not needed: the choice is the wizard settings layer, written by `module.sh select`.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.

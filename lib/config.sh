@@ -11,14 +11,16 @@
 #     A key whose default is empty is optional (it may be set to empty); so is one whose comment ends in the word optional (for example
 #     "# size optional": the default is a limit, and an empty value means no limit).
 #   - keys that look like secrets (PASSWORD SECRET TOKEN KEY CREDENTIAL) are refused unless they end in _FILE, _PATH or _DIR.
-# Later wins, in this order:  the example file (defaults)  <  ~/.config/homeserver/<group>.conf  <  config/local/<group>.conf  <  the environment.
+# Later wins, in this order:  the example file (defaults)  <  the wizard's answers (~/.config/homeserver/wizard/<group>.conf: written and deleted by
+# scripts/module.sh, never by hand)  <  ~/.config/homeserver/<group>.conf  <  config/local/<group>.conf  <  the environment.
 # After a load each setting is an ordinary shell variable (not exported), plus HS_CFG_SRC_<KEY> (default|machine|checkout|environment) and
-# HS_CFG_FILE_<KEY> (the file it came from). Errors go to stderr as "config: file:line: what is wrong" and hs_config_load returns 1.
+# HS_CFG_FILE_<KEY> (the file it came from). The layer names are default, wizard, machine, checkout and environment. Errors go to stderr as "config: file:line: what is wrong" and hs_config_load returns 1.
 # Works in the Bash 3.2 that macOS ships: no arrays of arrays, no mapfile, no case-changing expansions.
 
 HS_CFG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_CFG_DEFAULTS_DIR:=$HS_CFG_LIB_DIR/../config}"      # where the *.example.conf files are (tests point it elsewhere)
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"        # this machine's settings, outside the checkout
+: "${HS_CFG_WIZARD_DIR:=$HS_CFG_MACHINE_DIR/wizard}"        # the wizard's answers: its own layer, so removing a module never edits the person's files
 : "${HS_CFG_LOCAL_DIR:=$HS_CFG_DEFAULTS_DIR/local}"        # this checkout's settings (gitignored)
 : "${HS_CFG_GROUPS:=host storage backup services network monitoring}"
 
@@ -118,6 +120,7 @@ hs_config_load() {
   done
   if [ -z "$HS_CFG_ERRORS" ]; then
     for g in $groups; do
+      f="$HS_CFG_WIZARD_DIR/$g.conf"; [ -r "$f" ] && _hs_cfg_parse "$f" wizard "$g"
       f="$HS_CFG_MACHINE_DIR/$g.conf"; [ -r "$f" ] && _hs_cfg_parse "$f" machine "$g"
       f="$HS_CFG_LOCAL_DIR/$g.conf";   [ -r "$f" ] && _hs_cfg_parse "$f" checkout "$g"
     done
