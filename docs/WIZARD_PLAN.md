@@ -318,6 +318,8 @@ It never touches a file that is not in a receipt; never removes a package that w
 
 If the wizard wrote into `~/.config/homeserver/services.conf`, it would collide with the person's own edits, and removing a module would mean editing a file the person owns. So the settings loader gets **one more layer**, between the defaults and the machine files: `~/.config/<brand>/wizard/<group>.conf`. The wizard owns those files completely (it writes and deletes them); the person's files still win, as today. `scripts/config.sh show` labels the source `wizard`. The change to the loader is small and tested like the rest of it.
 
+> **Decided (12 December 2026): the product is called *dominara*, and the permanent command is `dominara`** (`dominara status`, `dominara add`, `dominara remove`, `dominara repair`, `dominara db`, `dominara wizard`). Everywhere this plan writes `homeserver <something>` as a command, read `dominara <something>`. It is still one setting in `brand.conf` (W5), so nothing is hard-coded. Names that already exist on machines (`~/.config/homeserver`, the `homeserver-backup.*` units, `~/homeserver`, the repository URL) are **not** renamed by this decision: that stays the separate, optional migration described below, and `scripts/module.sh` keeps working as the engine underneath.
+
 ### 8.6 The command that makes this possible, and its name
 
 Adding and removing later, without the download one-liner, needs a permanent command. The installer places a small command on the PATH (today `homeserver`):
