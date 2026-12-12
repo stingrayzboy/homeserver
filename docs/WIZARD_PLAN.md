@@ -410,6 +410,16 @@ W1b adds the system modules (`nas`, `console`, `settop`, `backup`) to the engine
 - **Answers come back in variables** (`TUI_NAV`, `TUI_SELECTED`, `TUI_CHOICE`, `TUI_TEXT`, `TUI_SECRET`) and return codes 0, 10 (back) and 11 (quit), never through a sub-shell that could lose the screen or a key.
 - **Tested through a real pseudo-terminal** (`tests/pty_run.py` can now send raw keys and set the window size): arrows, space, enter, back, quit, Ctrl-C, colours, a narrow window, a password that is not echoed.
 - **Found by looking at it on a real terminal, not by a test:** a banner drew an empty box, and wrapping collapsed the spaces that line up columns inside a box. Both fixed, each with a test.
+## 10f. W4, as built
+
+`lib/probe.sh` (the probe and the rules), `scripts/probe.sh` (`--decide`, `--report`), and `tests/fixtures/machines/` (saved copies of eleven kinds of machine).
+
+- **Facts:** architecture, CPU model, cores and Intel generation, memory, free disk, virtual machine or not, graphics vendors and whether the render device exists, the state of Intel's low-power encoder, wired or Wi-Fi, the hottest sensor, TCP ports already in use. Read-only and no root: what needs root (the encoder state) is `unknown`, never guessed.
+- **Decisions:** `LEVEL|ID|TEXT|EFFECT`, with the reason in plain words and an effect the wizard applies: `set:KEY=value` (a setting), `drop:unit` (do not offer it), `offer:name` (ask the person). Rules cover architecture (ARM allowed with a warning, unknown refused), memory (under about 8 GB drops the photo module's machine learning and sets a ceiling; 16 GB or more sets none), disk (under 20 GB refused, under 50 GB warned), virtual machines, graphics (Intel set; AMD experimental; NVIDIA explained and left out; two chips asks), the low-power encoder (offered only for Intel generation 8 or newer when it is off), Wi-Fi only, a machine already hot, and port clashes.
+- **Ports:** wanted ports come from the module manifests (the `PORT_` settings); a port held by an already-installed module is ours, not a clash.
+- **Exit code 1** when any decision is `refuse`: the wizard stops there, before anything changes.
+- **Testing is by fixture:** each rule is exercised against a saved machine that is not this one. A new rule needs a new fixture.
+- **Found by running it on a real machine:** the first version refused to continue on the VM because its own containers held the ports (now recognised as ours); an exit code lost to `grep -q` closing a pipe under `pipefail` (decisions are now computed once into a variable); and a GNU-only `sed` pattern that read a different Intel generation on a Mac (now Bash's own regex).
 
 ## 11. How it is tested (VM only, as agreed)
 

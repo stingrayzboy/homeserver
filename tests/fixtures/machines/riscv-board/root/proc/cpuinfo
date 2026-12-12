@@ -1,0 +1,17 @@
+processor	: 0
+BogoMIPS	: 108.00
+CPU part	: 0xd0b
+
+processor	: 1
+BogoMIPS	: 108.00
+CPU part	: 0xd0b
+
+processor	: 2
+BogoMIPS	: 108.00
+CPU part	: 0xd0b
+
+processor	: 3
+BogoMIPS	: 108.00
+CPU part	: 0xd0b
+
+Model		: Raspberry Pi 5 Model B Rev 1.0

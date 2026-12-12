@@ -1,0 +1,10 @@
+processor	: 0
+vendor_id	: GenuineIntel
+model name	: Intel(R) Xeon(R) Platinum 8272CL CPU @ 2.60GHz
+cpu MHz		: 800.000
+
+processor	: 1
+vendor_id	: GenuineIntel
+model name	: Intel(R) Xeon(R) Platinum 8272CL CPU @ 2.60GHz
+cpu MHz		: 800.000
+
