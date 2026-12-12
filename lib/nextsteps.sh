@@ -78,6 +78,8 @@ ns_write_file() {
 
 # ns_qr URL: a QR code in the terminal for a phone, when qrencode is installed
 ns_qr() {
-  if command -v qrencode >/dev/null 2>&1; then printf '\nScan this with your phone to open it:\n'; qrencode -t ANSIUTF8 "$1" 2>/dev/null || true
+  # HS_QRENCODE names the command (tests point it at one that does not exist; a person never needs it)
+  local qr="${HS_QRENCODE:-qrencode}"
+  if command -v "$qr" >/dev/null 2>&1; then printf '\nScan this with your phone to open it:\n'; "$qr" -t ANSIUTF8 "$1" 2>/dev/null || true
   else printf '\n(For a QR code you can scan with your phone: sudo apt install qrencode, then run this again.)\n'; fi
 }
