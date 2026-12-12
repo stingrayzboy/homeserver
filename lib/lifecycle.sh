@@ -34,10 +34,19 @@ hs_wizard_unset() {
 }
 
 # ---- safety ----
-# hs_lc_safe_path ABSOLUTE: 0 only for a path strictly inside ~/homeserver or ~/homelab, with no .. in it
+# hs_lc_safe_path ABSOLUTE: 0 only for a path strictly inside ~/homeserver, ~/homelab or ~/backup-host, with no .. in it
 hs_lc_safe_path() {
-  case "$1" in *..*) return 1 ;; "$HOME/homeserver"/?*|"$HOME/homelab"/?*) return 0 ;; esac; return 1
+  case "$1" in *..*) return 1 ;; "$HOME/homeserver"/?*|"$HOME/homelab"/?*|"$HOME/backup-host"|"$HOME/backup-host"/?*) return 0 ;; esac; return 1
 }
+# hs_lc_safe_system_path ABSOLUTE: 0 only for a root-owned path this project may remove: under /etc or /usr/local, at least one folder below it, no .. or wildcard
+hs_lc_safe_system_path() {
+  case "$1" in *..*|*[\*\?\[\ ]*) return 1 ;; esac
+  case "$1" in /etc/?*/?*|/etc/?*.*|/usr/local/?*/?*|/etc/kodi-appliance) return 0 ;; esac; return 1
+}
+: "${HS_LC_SYSROOT:=}"   # tests point this at a pretend root; on a real machine it is empty
+_lc_sudo() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+_lc_sysunit_exists() { _lc_have systemctl && systemctl cat "$1" >/dev/null 2>&1; }
+
 # hs_lc_blocked PATH: says why a path must not be deleted (a link, or a mount point at or under it) and returns 0; returns 1 when it is fine
 hs_lc_blocked() {
   local p="$1" m
@@ -104,13 +113,77 @@ _lc_dangling_for() {
   done
 }
 
+# _lc_system_steps ID MODE DRY: the steps of removing a system module (units, root-owned files, packages, accounts). Sets LC_SYS_LEFT=1 when something stays.
+# Every step that needs administrator rights says so, in the plan too. Packages: only ones this project is known to have added (or, with LC_REMOVE_PACKAGES=1,
+# ones an old install cannot prove it added), and never one another installed system module lists.
+_lc_system_steps() {
+  local id="$1" mode="$2" dry="$3" t u f p pk rem="" other o added unproven pkgs own_pk="$MOD_SYS_PACKAGES" units="$MOD_SYSTEM_UNITS" files="$MOD_SYS_FILES" cfg="$MOD_SYS_CONFIG"
+  local users="$MOD_SYS_USERS" ufiles="$MOD_USER_UNIT_FILES" timers="$MOD_USER_TIMERS" keep="$MOD_KEEP_PATHS" note="$MOD_KEEP_NOTE" needed="" st
+  LC_SYS_LEFT=0
+  added="$(hs_receipt_get "$id" PACKAGES_ADDED)"; unproven="$(hs_receipt_get "$id" PACKAGES_UNPROVEN)"
+  # no receipt yet (a plan before the real run records one): the real run will record an inferred one, in which nothing about the packages can be proven
+  [ -f "$(hs_receipt_dir)/$id.receipt" ] || unproven="$own_pk"
+  # a. the person's own timers and their unit files
+  for t in $timers; do [ -f "$HOME/.config/systemd/user/$t" ] && _lc_act "$dry" "stop and disable the timer $t" systemctl --user disable --now "$t"; done
+  for f in $ufiles; do [ -f "$HOME/.config/systemd/user/$f" ] && _lc_act "$dry" "remove $HOME/.config/systemd/user/$f" rm -f "$HOME/.config/systemd/user/$f"; done
+  [ "$dry" = 1 ] || { [ -z "$timers$ufiles" ] || { _lc_have systemctl && systemctl --user daemon-reload >/dev/null 2>&1 || true; }; }
+  # b. the machine's own services
+  for u in $units; do _lc_sysunit_exists "$u" && _lc_act "$dry" "stop and disable $u (needs administrator rights)" _lc_sudo systemctl disable --now "$u"; done
+  # c. root-owned files this project made
+  for p in $files; do
+    [ -e "$HS_LC_SYSROOT$p" ] || [ -L "$HS_LC_SYSROOT$p" ] || continue
+    if ! hs_lc_safe_system_path "$p"; then _lc_say "NOT touching $p (not a path this project may remove)"; LC_SYS_LEFT=1; continue; fi
+    _lc_act "$dry" "remove $p (needs administrator rights)" _lc_sudo rm -rf -- "$HS_LC_SYSROOT$p"
+  done
+  [ "$dry" = 1 ] || { [ -z "$files$units" ] || { _lc_have systemctl && { _lc_sudo systemctl daemon-reload >/dev/null 2>&1 || true; for u in $units; do _lc_sudo systemctl reset-failed "$u" >/dev/null 2>&1 || true; done; }; }; }
+  [ "$id" != settop ] || _lc_act "$dry" "give the text console back (getty on tty7) (needs administrator rights)" _lc_sudo systemctl start getty@tty7.service
+  # d. packages
+  for other in $(hs_mod_ids); do
+    [ "$other" = "$id" ] && continue; hs_mod_read "$other" >/dev/null 2>&1 || continue
+    case "$(hs_mod_state "$LC_QDIR" "$HS_LC_UNITDIR" "$other")" in installed|running|stopped|partial) needed="$needed $MOD_SYS_PACKAGES" ;; esac
+  done
+  hs_mod_read "$id" >/dev/null 2>&1
+  for pk in $own_pk; do
+    _hs_pkg_installed "$pk" || continue
+    case " $needed " in *" $pk "*) _lc_say "kept the package $pk (another installed module needs it)"; continue ;; esac
+    if case " $added " in *" $pk "*) true ;; *) false ;; esac; then rem="$rem $pk"
+    elif case " $unproven " in *" $pk "*) true ;; *) false ;; esac; then
+      if [ "${LC_REMOVE_PACKAGES:-0}" = 1 ]; then rem="$rem $pk"; else _lc_say "kept the package $pk (this server was set up before receipts: it cannot be proven this project added it; add --remove-packages to remove it)"; fi
+    else _lc_say "kept the package $pk (it was already installed before this project)"; fi
+  done
+  rem="${rem# }"
+  if [ -n "$rem" ]; then
+    local verb=remove; [ "$mode" = delete ] && verb=purge
+    _lc_act "$dry" "$verb the packages: $rem (needs administrator rights)" _lc_sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "$verb" -y -qq $rem
+    if [ "${LC_AUTOREMOVE:-0}" = 1 ]; then _lc_act "$dry" "remove what was installed only for them: apt autoremove (needs administrator rights)" _lc_sudo env DEBIAN_FRONTEND=noninteractive apt-get autoremove -y -qq
+    else _lc_say "left alone: the other packages installed along with them; sudo apt autoremove lists and removes what nothing else needs (or run this with --autoremove)"; fi
+  fi
+  LC_SYS_REMOVED="$rem"
+  # e. root-owned settings: kept unless the data goes too. The file that was there before is put back only when its package stays: with the package gone it goes too.
+  for p in $cfg; do
+    [ -e "$HS_LC_SYSROOT$p" ] || [ -e "$HS_LC_SYSROOT$p.before-homeserver" ] || continue
+    if [ "$mode" = keep ]; then [ -e "$HS_LC_SYSROOT$p" ] && _lc_say "kept your settings: $p"; continue; fi
+    if ! hs_lc_safe_system_path "$p"; then _lc_say "NOT touching $p (not a path this project may remove)"; LC_SYS_LEFT=1; continue; fi
+    if [ -e "$HS_LC_SYSROOT$p.before-homeserver" ] && [ -z "$rem" ]; then _lc_act "$dry" "put back the file that was there before: $p (needs administrator rights)" _lc_sudo mv -f -- "$HS_LC_SYSROOT$p.before-homeserver" "$HS_LC_SYSROOT$p"
+    else _lc_act "$dry" "DELETE your settings $p (and the copy saved beside it) (needs administrator rights)" _lc_sudo rm -rf -- "$HS_LC_SYSROOT$p" "$HS_LC_SYSROOT$p.before-homeserver"; fi
+  done
+  # f. accounts this project made
+  for u in $users; do
+    id "$u" >/dev/null 2>&1 || continue
+    if [ "$mode" = keep ]; then _lc_say "kept the account $u and its folder (its own settings live there); --delete-data removes them"; else _lc_act "$dry" "remove the account $u and its folder (needs administrator rights)" _lc_sudo userdel -r "$u"; fi
+  done
+  # g. what is never deleted, and why
+  for p in $keep; do [ -e "$HOME/$p" ] && _lc_say "kept $HOME/$p: $note"; done
+  return 0
+}
+
 # hs_lc_remove QDIR ID MODE DRY: the removal. MODE=keep|delete. Returns 1 if something was left behind.
 # Extra inputs (variables): LC_COPY_TO (copy the data there first, delete mode only).
 hs_lc_remove() {
   local qdir="$1" id="$2" mode="$3" dry="$4" left=0 u n name img p d f marker users shared s rel why x
   hs_config_load services >/dev/null || return 1   # fresh: an earlier removal in this run changed the wizard's choice
   hs_mod_read "$id" || return 1
-  [ "$MOD_KIND" = container ] || { echo "modules: $id is a system module: removing those is the next step of this work, not this one" >&2; return 1; }
+  LC_QDIR="$qdir"
   hs_lc_facts "$qdir" "$id"
   marker="$(hs_lc_marker "$id")"
   if [ -f "$marker" ]; then   # an earlier removal was interrupted: use what it recorded too
@@ -167,8 +240,11 @@ hs_lc_remove() {
       if [ "$dry" = 1 ]; then _lc_say "would: remove the network $name"; elif podman network exists "$name" 2>/dev/null; then podman network rm "$name" >/dev/null 2>&1 && _lc_say "removed the network $name" || { _lc_say "kept the network $name (still in use)"; }; fi
     done
   fi
+  # 6b. a system module: its services, root-owned files, packages and accounts
+  if [ "$MOD_KIND" = system ]; then _lc_system_steps "$id" "$mode" "$dry"; [ "${LC_SYS_LEFT:-0}" = 0 ] || left=1; fi
   # 7. the wizard's choice: take this module's services out, so the next bootstrap.sh does not put them back
-  if [ "$HS_CFG_SRC_SERVICES_ENABLED" = default ] || [ "$HS_CFG_SRC_SERVICES_ENABLED" = wizard ]; then
+  if [ -z "$MOD_UNITS" ]; then :
+  elif [ "$HS_CFG_SRC_SERVICES_ENABLED" = default ] || [ "$HS_CFG_SRC_SERVICES_ENABLED" = wizard ]; then
     local newlist="" w; for w in $SERVICES_ENABLED; do case " $MOD_UNITS " in *" $w "*) ;; *) newlist="$newlist $w" ;; esac; done; newlist="${newlist# }"
     if [ "$dry" = 1 ]; then _lc_say "would: take $MOD_UNITS out of the chosen services"; else
       if [ "$newlist" = "$(sed -n 's/^SERVICES_ENABLED="\(.*\)".*/\1/p' "$HS_CFG_DEFAULTS_DIR/services.example.conf" | head -1)" ]; then hs_wizard_unset services SERVICES_ENABLED; else hs_wizard_set services SERVICES_ENABLED "$newlist"; fi
@@ -198,12 +274,22 @@ hs_lc_remove() {
   fi
   # 10. the receipt and the log
   if [ "$dry" = 1 ]; then _lc_say "would: forget the receipt of $id"; else
-    rm -f "$(hs_receipt_dir)/$id.receipt"; mkdir -p "$HS_CFG_MACHINE_DIR"
+    rm -f "$(hs_receipt_dir)/$id.receipt" "$(hs_receipt_dir)/$id.pre"; mkdir -p "$HS_CFG_MACHINE_DIR"
+    if [ "$MOD_KIND" = system ]; then
+      if [ "$mode" = delete ]; then rm -f "$HS_CFG_MACHINE_DIR/removed/$id"; else mkdir -p "$HS_CFG_MACHINE_DIR/removed"; : > "$HS_CFG_MACHINE_DIR/removed/$id"; fi
+    fi
     printf '%s %s removed (%s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$id" "$([ "$mode" = delete ] && echo "data deleted" || echo "data kept")" >> "$HS_CFG_MACHINE_DIR/removals.log"
   fi
   # 11. check nothing of it is left running or installed
   if [ "$dry" = 0 ]; then
     for u in $LC_UNITS; do [ -f "$HS_LC_UNITDIR/$u.container" ] && { _lc_say "LEFT: the unit file $u.container"; left=1; }; done
+    if [ "$MOD_KIND" = system ]; then
+      for p in $MOD_SYS_FILES; do [ -e "$HS_LC_SYSROOT$p" ] && { _lc_say "LEFT: $p"; left=1; }; done
+      for p in $MOD_USER_UNIT_FILES; do [ -f "$HOME/.config/systemd/user/$p" ] && { _lc_say "LEFT: $p"; left=1; }; done
+      for p in ${LC_SYS_REMOVED:-}; do _hs_pkg_installed "$p" && { _lc_say "LEFT: the package $p is still installed"; left=1; }; done
+      for p in $MOD_SYSTEM_UNITS; do _lc_have systemctl && systemctl is-active --quiet "$p" 2>/dev/null && { _lc_say "LEFT: $p is still running"; left=1; }; done
+      if [ "$mode" = delete ]; then for p in $MOD_SYS_USERS; do id "$p" >/dev/null 2>&1 && { _lc_say "LEFT: the account $p"; left=1; }; done; fi
+    fi
     if _lc_have podman; then for name in $LC_NAMES; do podman ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$name" && { _lc_say "LEFT: the container $name"; left=1; }; done; fi
     if [ "$left" = 0 ]; then rm -f "$marker"; _lc_say "checked: nothing of $id is installed or running any more"; else _lc_say "Some things were left (see LEFT above). Run the removal again to finish, or deal with them by hand."; fi
   fi

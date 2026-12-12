@@ -336,9 +336,25 @@ test_the_paths_a_manifest_may_delete_are_all_inside_the_projects_folders() {
   local d id rel bad=""
   for d in modules/*/; do id=$(basename "$d")
     for rel in $(sed -n 's/^DATA_PATHS="\(.*\)".*/\1/p;s/^CONFIG_PATHS="\(.*\)".*/\1/p' "modules/$id/module.conf"); do
-      case "$rel" in homeserver/?*|homelab/?*) ;; *) bad="$bad $id:$rel" ;; esac; case "$rel" in *..*|/*) bad="$bad $id:$rel" ;; esac
+      case "$rel" in homeserver/?*|homelab/?*|backup-host) ;; *) bad="$bad $id:$rel" ;; esac; case "$rel" in *..*|/*) bad="$bad $id:$rel" ;; esac
     done
   done
-  assert_eq "" "$bad" "manifest paths outside ~/homeserver and ~/homelab"
+  assert_eq "" "$bad" "manifest paths outside ~/homeserver, ~/homelab and ~/backup-host"
+}
+test_the_root_owned_paths_a_manifest_may_remove_are_specific_files_under_etc_or_usr_local() {
+  local d id p bad="" f
+  for d in modules/*/; do id=$(basename "$d"); f="modules/$id/module.conf"
+    for p in $(sed -n 's/^SYS_FILES="\(.*\)".*/\1/p;s/^SYS_CONFIG="\(.*\)".*/\1/p' "$f"); do
+      case "$p" in /etc/?*/?*|/etc/?*.*|/usr/local/?*/?*|/etc/kodi-appliance) ;; *) bad="$bad $id:$p" ;; esac
+      case "$p" in *..*|*\**|*\?*|/etc/systemd/system|/etc/systemd|/etc/default|/etc/sudoers.d|/usr/local/lib|/usr/local/sbin|/usr/local/bin) bad="$bad $id:$p" ;; esac
+    done
+    for p in $(sed -n 's/^USER_UNIT_FILES="\(.*\)".*/\1/p' "$f"); do case "$p" in */*|..*) bad="$bad $id:$p" ;; esac; done
+    for p in $(sed -n 's/^KEEP_PATHS="\(.*\)".*/\1/p' "$f"); do case "$p" in homeserver/?*|homelab/?*) ;; *) bad="$bad $id:$p" ;; esac; done
+    # a system module that removes anything must say how it is installed, so install and remove stay a pair
+    if grep -q '^KIND=system' "$f" && grep -qE '^SYS_(PACKAGES|FILES|CONFIG)="[^"]' "$f"; then
+      i=$(sed -n 's/^INSTALLER="\(.*\)".*/\1/p' "$f"); [ -n "$i" ] && [ -x "scripts/$i" ] || bad="$bad $id:no-installer"
+    fi
+  done
+  assert_eq "" "$bad" "root-owned paths a manifest may remove must be specific files or folders under /etc or /usr/local (not the shared folders themselves)"
 }
 run_tests "$@"

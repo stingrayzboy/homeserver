@@ -6,12 +6,16 @@
 # Keys: TITLE SUMMARY KIND(container|system) ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS
 #       DATA_PATHS CONFIG_PATHS (relative to the home folder: data is kept unless the person asks to delete it, config copies always go) SHARED_WITH
 #       DETECT_FILES DETECT_MARKER("file|text") DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS
+#       system modules only: INSTALLER (a script in scripts/), SYS_PACKAGES (apt packages it adds), SYS_FILES (root-owned files it makes: removed with it),
+#       SYS_CONFIG (root-owned settings: kept unless the data is deleted too), SYS_USERS (accounts it makes: removed only with the data), USER_UNIT_FILES (in ~/.config/systemd/user),
+#       KEEP_PATHS (relative to home: never deleted by removing the module) and KEEP_NOTE (why)
 # After hs_mod_read ID each key is a variable MOD_<KEY>. Works in the Bash 3.2 that macOS ships (drift.sh uses it there).
 
 HS_MOD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HS_MODULES_DIR:=$HS_MOD_LIB_DIR/../modules}"
 : "${HS_CFG_MACHINE_DIR:=$HOME/.config/homeserver}"
-_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DATA_PATHS CONFIG_PATHS SHARED_WITH DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS "
+: "${HS_LC_SYSROOT:=}"   # tests point this at a pretend root for the machine's own files (/etc, /usr/local); on a real machine it is empty
+_HS_MOD_KEYS=" TITLE SUMMARY KIND ORDER UNITS REQUIRES RAM_MB DISK_NOTE PORTS FOLDERS HOMELAB SECRETS DATA_PATHS CONFIG_PATHS SHARED_WITH DETECT_FILES DETECT_MARKER DETECT_PACKAGES DETECT_COMMANDS SYSTEM_UNITS USER_TIMERS INSTALLER SYS_PACKAGES SYS_FILES SYS_CONFIG SYS_USERS USER_UNIT_FILES KEEP_PATHS KEEP_NOTE "
 _HS_MOD_LINE_RE='^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"[[:space:]]*(#.*)?$|^([A-Z][A-Z0-9_]*)=([A-Za-z0-9._/:@%+,=~-]*)[[:space:]]*(#.*)?$'
 
 # hs_mod_ids: the module ids, in display order (ORDER, then name)
@@ -86,8 +90,11 @@ hs_mod_state() {
     if [ "$have" = 0 ]; then echo absent; elif [ "$have" -lt "$want" ]; then echo partial; elif [ "$act" = "$want" ]; then echo running; elif [ "$act" = 0 ]; then echo stopped; else echo partial; fi
     return 0
   fi
-  for f in $MOD_DETECT_FILES; do [ -e "$f" ] && hit=1; done
-  if [ -n "$MOD_DETECT_MARKER" ]; then mfile="${MOD_DETECT_MARKER%%|*}"; mtext="${MOD_DETECT_MARKER#*|}"; [ -f "$mfile" ] && grep -qF -- "$mtext" "$mfile" 2>/dev/null && hit=1; fi
+  # a module taken off on purpose (its settings were kept) is not "installed" just because those settings are still there
+  if [ ! -f "$HS_CFG_MACHINE_DIR/removed/$id" ]; then
+  for f in $MOD_DETECT_FILES; do [ -e "$HS_LC_SYSROOT$f" ] && hit=1; done
+  if [ -n "$MOD_DETECT_MARKER" ]; then mfile="${MOD_DETECT_MARKER%%|*}"; mtext="${MOD_DETECT_MARKER#*|}"; [ -f "$HS_LC_SYSROOT$mfile" ] && grep -qF -- "$mtext" "$HS_LC_SYSROOT$mfile" 2>/dev/null && hit=1; fi
+  fi
   for f in $MOD_USER_TIMERS; do [ -f "$HOME/.config/systemd/user/$f" ] && hit=1; done
   if [ "$hit" = 1 ]; then echo installed; return 0; fi
   for p in $MOD_DETECT_PACKAGES; do _hs_pkg_installed "$p" && hit=1; done
@@ -118,16 +125,22 @@ hs_receipt_body() {
         grafana) secrets="$secrets $HOME/homeserver/appdata/grafana/grafana.env" ;; esac
     done
   else
-    for f in $MOD_DETECT_FILES; do [ -e "$f" ] && sysf="$sysf $f"; done
+    for f in $MOD_DETECT_FILES; do [ -e "$HS_LC_SYSROOT$f" ] && sysf="$sysf $f"; done
     for f in $MOD_USER_TIMERS; do [ -f "$HOME/.config/systemd/user/$f" ] && timers="$timers $f"; done
   fi
-  for pk in $MOD_DETECT_PACKAGES; do _hs_pkg_installed "$pk" && pkgs="$pkgs $pk"; done
+  for pk in $MOD_DETECT_PACKAGES $MOD_SYS_PACKAGES; do case " $pkgs " in *" $pk "*) continue ;; esac; _hs_pkg_installed "$pk" && pkgs="$pkgs $pk"; done
   printf 'MODULE=%s\nSOURCE=%s\n' "$id" "$source"
   printf 'UNITS="%s"\nDROPINS="%s"\nIMAGES="%s"\nNETWORKS="%s"\n' "${units# }" "${dropins# }" "$(printf '%s\n' $images | sort -u | tr '\n' ' ' | sed 's/ $//')" "${nets# }"
   printf 'FOLDERS="%s"\nHOMELAB_FOLDERS="%s"\nSECRET_FILES="%s"\n' "${folders# }" "${lab# }" "${secrets# }"
   printf 'SYSTEM_FILES="%s"\nUSER_TIMERS="%s"\nPACKAGES_PRESENT="%s"\n' "${sysf# }" "${timers# }" "${pkgs# }"
   # what an inferred receipt cannot prove: whether a package was put there by this project or by the owner (removal asks before touching these)
-  if [ "$source" = inferred ]; then printf 'PACKAGES_UNPROVEN="%s"\n' "${pkgs# }"; else printf 'PACKAGES_UNPROVEN=""\n'; fi
+  # an installer receipt knows which packages were already there before it ran (the .pre file) and so which ones it added; anything else is unproven
+  local pre="" added="" unproven=""
+  if [ "$source" = installer ] && [ -f "$(hs_receipt_dir)/$id.pre" ]; then
+    pre="$(sed -n 's/^PRE_PACKAGES="\(.*\)"/\1/p' "$(hs_receipt_dir)/$id.pre" | head -1)"
+    for pk in $pkgs; do case " $pre " in *" $pk "*) ;; *) added="$added $pk" ;; esac; done
+  else unproven="${pkgs# }"; fi
+  printf 'PACKAGES_BEFORE="%s"\nPACKAGES_ADDED="%s"\nPACKAGES_UNPROVEN="%s"\n' "$pre" "${added# }" "$unproven"
 }
 
 # hs_receipt_write QDIR UNITDIR ID SOURCE: write the receipt unless the facts are unchanged; prints "written", "unchanged" or fails

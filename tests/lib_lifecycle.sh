@@ -53,3 +53,35 @@ mod() { run bash "$M" "$@" --units "$FAKE/quadlet" --installed "$UD"; }
 containers() { sort "$PM/containers" | tr '\n' ' '; }
 images() { awk '{print $2}' "$PM/images" | sort | tr '\n' ' '; }
 units() { ls "$UD" | grep -v '\.d$' | LC_ALL=C sort | tr '\n' ' '; }
+
+# ---- system modules: a pretend root for /etc and /usr/local, sudo, apt-get, userdel and accounts, all logged to $SB/cmds.log ----
+lc_sys_world() {
+  lc_world; SR="$HS_LC_SYSROOT"; : > "$SB/users"; : > "$SB/cmds.log"
+  stub sudo 'echo "sudo $*" >> "$SB/cmds.log"; case "$1" in -n|-v) exit 0 ;; esac; exec "$@"'
+  stub id 'case "${1:-}" in -u) echo 1000 ;; -un) echo tester ;; "") echo "uid=1000(tester)" ;; *) grep -qxF "$1" "$SB/users" ;; esac'
+  stub userdel 'echo "userdel $*" >> "$SB/cmds.log"; u="${@: -1}"; grep -vxF "$u" "$SB/users" > "$SB/u.new"; mv "$SB/u.new" "$SB/users"'
+  stub apt-get 'echo "apt-get $*" >> "$SB/cmds.log"; v=""; for a in "$@"; do case "$a" in remove|purge|autoremove) v="$a" ;; -*) ;; *) [ -z "$v" ] || { grep -vxF "$a" "$SB/pkgs" > "$SB/p.new"; mv "$SB/p.new" "$SB/pkgs"; } ;; esac; done; exit 0'
+  # systemctl: the machine's own units are the ones named in $SB/sysunits
+  stub systemctl 'echo "systemctl $*" >> "$SB/cmds.log"; case "$*" in *" cat "*|cat\ *) u="${@: -1}"; grep -qxF "$u" "$SB/sysunits"; exit $? ;; esac; case "$*" in *" stop "*|*"disable --now"*) u="${@: -1}"; grep -vxF "$u" "$SB/active" > "$SB/a.new"; mv "$SB/a.new" "$SB/active"; exit 0 ;; esac; case "$*" in *is-active*) u="${@: -1}"; grep -qxF "$u" "$SB/active"; exit $? ;; esac; exit 0'
+  : > "$SB/sysunits"
+}
+# sys_put PATH [TEXT]: a file in the pretend root
+sys_put() { mkdir -p "$(dirname "$SR$1")"; printf '%s\n' "${2:-x}" > "$SR$1"; }
+# sys_install ID: pretend the system module is installed, the way its installer leaves it
+sys_install() {
+  local m p
+  for m in "$@"; do
+    rm -f "$HOME/.config/homeserver/removed/$m"   # an install clears the note that a removal leaves
+    case "$m" in
+      nas) printf '%s\n' samba smbclient smartmontools >> "$SB/pkgs"; sys_put /etc/samba/smb.conf "[Movies]"; sys_put /etc/samba/smb.conf.before-homeserver "[global]"; printf '%s\n' smbd.service nmbd.service smartmontools.service >> "$SB/sysunits"; echo smbd.service >> "$SB/active" ;;
+      console) printf '%s\n' cockpit cockpit-podman cockpit-storaged cockpit-packagekit >> "$SB/pkgs"; sys_put /etc/systemd/system/cockpit.socket.d/listen.conf; sys_put /etc/cockpit/cockpit.conf; echo cockpit.socket >> "$SB/sysunits"; echo cockpit.socket >> "$SB/active" ;;
+      settop) printf '%s\n' kodi xorg xinit alsa-utils evtest vainfo >> "$SB/pkgs"; sys_put /etc/systemd/system/kodi-appliance.service; sys_put /usr/local/lib/kodi-appliance/run-kodi; sys_put /etc/kodi-appliance/x.conf; sys_put /etc/default/kodi-appliance; sys_put /etc/sudoers.d/kodi-debug; echo kodi >> "$SB/users"; mkdir -p "$SR/home-kodi"; echo kodi-appliance.service >> "$SB/sysunits"; echo kodi-appliance.service >> "$SB/active" ;;
+      backup) echo restic >> "$SB/pkgs"; sys_put /usr/local/sbin/homeserver-host-snapshot; sys_put /etc/systemd/system/homeserver-host-snapshot.service; sys_put /etc/systemd/system/homeserver-host-snapshot.timer; echo homeserver-host-snapshot.timer >> "$SB/sysunits"
+        mkdir -p "$HOME/.config/systemd/user" "$HOME/homelab/backup" "$HOME/backup-host" "$HOME/homeserver/appdata/backup"; for p in homeserver-backup.service homeserver-backup.timer homeserver-backup-verify.service homeserver-backup-verify.timer; do echo x > "$HOME/.config/systemd/user/$p"; done
+        echo b > "$HOME/homelab/backup/backup.sh"; echo snap > "$HOME/backup-host/etc.tar"; echo "pw-not-a-real-one" > "$HOME/homeserver/appdata/backup/restic-password" ;;
+    esac
+  done
+}
+# sys_pre ID PKGS: what an installer run recorded as already there before it ran
+sys_pre() { mkdir -p "$HOME/.config/homeserver/receipts"; printf 'PRE_PACKAGES="%s"\n' "$2" > "$HOME/.config/homeserver/receipts/$1.pre"; }
+cmds() { cat "$SB/cmds.log"; }

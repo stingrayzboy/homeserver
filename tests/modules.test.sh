@@ -70,8 +70,8 @@ test_a_container_module_is_absent_running_stopped_or_partial() {
 test_a_system_module_is_found_when_only_its_package_is_there_and_installed_when_our_files_are() {
   setup; world; export HS_MODULES_DIR="$SB/mods"; cp -R "$FAKE/modules" "$SB/mods"
   state nas; assert_eq absent "$O"; echo samba >> "$SB/pkgs"; state nas; assert_eq found "$O" "a package alone is not ours"
-  printf '[global]\n[Movies]\npath=/x\n' > "$SB/smb.conf"; sed -i "s#/etc/samba/smb.conf|#$SB/smb.conf|#" "$SB/mods/nas/module.conf"; state nas; assert_eq installed "$O"
-  state console; assert_eq absent "$O"; touch "$SB/listen.conf"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"$SB/listen.conf\"#" "$SB/mods/console/module.conf"; state console; assert_eq installed "$O"
+  printf '[global]\n[Movies]\npath=/x\n' > "$HS_LC_SYSROOT/smb.conf"; sed -i "s#/etc/samba/smb.conf|#/smb.conf|#" "$SB/mods/nas/module.conf"; state nas; assert_eq installed "$O"
+  state console; assert_eq absent "$O"; touch "$HS_LC_SYSROOT/listen.conf"; sed -i "s#DETECT_FILES=\"[^\"]*\"#DETECT_FILES=\"/listen.conf\"#" "$SB/mods/console/module.conf"; state console; assert_eq installed "$O"
   state backup; assert_eq absent "$O"; mkdir -p "$HOME/.config/systemd/user"; touch "$HOME/.config/systemd/user/homeserver-backup.timer"; state backup; assert_eq installed "$O" "a backup timer is ours"
 }
 test_a_command_alone_means_found() {
@@ -91,7 +91,13 @@ test_a_receipt_lists_a_generated_drop_in_but_not_one_the_person_wrote() {
 }
 test_an_inferred_receipt_does_not_claim_a_package_was_put_there_by_us() {
   setup; world; echo restic >> "$SB/pkgs"; touch "$HOME/.config" 2>/dev/null; mkdir -p "$HOME/.config/systemd/user"; touch "$HOME/.config/systemd/user/homeserver-backup.timer"
-  rbody backup inferred; assert_out 'PACKAGES_PRESENT="restic"'; assert_out 'PACKAGES_UNPROVEN="restic"'; rbody backup installer; assert_out 'PACKAGES_UNPROVEN=""'
+  rbody backup inferred; assert_out 'PACKAGES_PRESENT="restic"'; assert_out 'PACKAGES_UNPROVEN="restic"'; rbody backup installer; assert_out 'PACKAGES_UNPROVEN="restic"'
+}
+test_an_installer_receipt_knows_which_packages_it_added_and_which_were_already_there() {
+  setup; world; printf '%s\n' restic samba >> "$SB/pkgs"; mkdir -p "$HOME/.config/homeserver/receipts"
+  printf 'PRE_PACKAGES="samba"\n' > "$HOME/.config/homeserver/receipts/nas.pre"; printf 'PRE_PACKAGES=""\n' > "$HOME/.config/homeserver/receipts/backup.pre"
+  rbody nas installer; assert_out 'PACKAGES_BEFORE="samba"'; assert_out 'PACKAGES_ADDED=""'; assert_out 'PACKAGES_UNPROVEN=""'
+  rbody backup installer; assert_out 'PACKAGES_BEFORE=""'; assert_out 'PACKAGES_ADDED="restic"'; assert_out 'PACKAGES_UNPROVEN=""'
 }
 test_writing_a_receipt_is_idempotent_and_notices_a_change() {
   setup; world; have jellyfin; mx "hs_receipt_write quadlet $UD media installer"; assert_eq written "$O"; assert_file "$HOME/.config/homeserver/receipts/media.receipt"; assert_file_has "$HOME/.config/homeserver/receipts/media.receipt" "RECORDED_AT="

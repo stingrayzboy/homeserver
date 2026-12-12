@@ -135,6 +135,8 @@ scripts/module.sh remove photos --delete-data --confirm-delete photos --yes   # 
 scripts/module.sh remove --all --yes          # every module, the ones that need others first
 ```
 
+The same works for the extras: `scripts/module.sh install nas` (shared folders), `console` (the web page), `settop` (Kodi; `-- --vm` on a test VM) and `backup` (`-- --device /dev/sdX`), and `remove` takes them off. These touch the machine itself, so steps that need `sudo` say so in the plan. **Only packages this project installed are removed** (an old install that has no record asks for `--remove-packages`), `--autoremove` also clears what was installed only for them, the Kodi account and your saved settings stay unless you delete the data, and **the backup drive, its repository and the encryption password file are never touched**. Remote access (Tailscale) is the next phase.
+
 Removal stops the containers, takes out the unit files and generated drop-ins, removes the images (and old image layers) that no other installed module uses, removes the module's network, and takes the module out of what bootstrap installs, so it does not come back. **Your data is kept unless you ask for it to be deleted**, deleting needs the module's name typed (or `--confirm-delete`), `--copy-to DIR` makes a checked copy first, and links and mounted drives are never followed. If it is interrupted, run the same command again. `scripts/module.sh install photos` adds a module back, and picks up the data that was kept.
 
 ## ➕ Extras (all optional, each a short copy-paste block)
