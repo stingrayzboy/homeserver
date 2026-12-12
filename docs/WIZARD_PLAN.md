@@ -401,6 +401,16 @@ W1b adds the system modules (`nas`, `console`, `settop`, `backup`) to the engine
 - **Safety, all tested:** root-owned paths must be specific files or folders under `/etc` or `/usr/local` (a static test checks every manifest); tests use a pretend root (`HS_LC_SYSROOT`) and stand-in installers (`HS_INSTALLERS`), so they never read the real `/etc` or run a real installer.
 - **Defects the real machine showed, fixed with tests:** a plan printed before the first receipt gave different wording from the real run; a purge followed by "put the original back" left a stray `smb.conf`; deleting the data of an already-removed module was impossible; and a test that ran a real installer taught the suite to pin its pretend root.
 
+## 10e. W3, as built
+
+`lib/tui.sh` (the terminal library) and `scripts/tui-demo.sh` (a harmless tour that exercises every widget).
+
+- **Widgets:** banner, boxes, colour and symbol helpers, wrapped text, checklist (arrow keys, space, enter, `?` explains the highlighted item, `b` back, `q` quit), one-answer list, yes/no with a default and `?` help, text and hidden password prompts (asked twice, checked by a rule function, never printed), progress bar, spinner, and a Ctrl-C guard that restores the cursor and says nothing was changed (exit 130).
+- **It degrades instead of breaking:** colour only on a colour terminal (not for `NO_COLOR`, `TERM=dumb`, or a pipe); ASCII borders without a UTF-8 locale; no emoji on the Linux text console or in plain mode; the same lists with number keys when raw keys are unavailable; `--plain` for screen readers and slow links; the width follows the window (40 to 100).
+- **Answers come back in variables** (`TUI_NAV`, `TUI_SELECTED`, `TUI_CHOICE`, `TUI_TEXT`, `TUI_SECRET`) and return codes 0, 10 (back) and 11 (quit), never through a sub-shell that could lose the screen or a key.
+- **Tested through a real pseudo-terminal** (`tests/pty_run.py` can now send raw keys and set the window size): arrows, space, enter, back, quit, Ctrl-C, colours, a narrow window, a password that is not echoed.
+- **Found by looking at it on a real terminal, not by a test:** a banner drew an empty box, and wrapping collapsed the spaces that line up columns inside a box. Both fixed, each with a test.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.
