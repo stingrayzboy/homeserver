@@ -444,6 +444,18 @@ The command and the wizard: `brand.conf` + `lib/brand.sh`, `scripts/dominara` (d
 - **Not done:** the Tailscale step (with W2); the "what will you use to finish setup" question and the on-box browser option from the plan; a built-in QR encoder (the plan allowed `qrencode` or a tiny encoder; only `qrencode` is used, and its absence is explained); Nextcloud's check says "installed", not "the admin login works" (that needs the password, which is never kept).
 - **Run for real:** against the live VM the list matched reality (Nextcloud done; Jellyfin and Immich waiting); after completing both first-run setups through their APIs the ticks flipped to done; the QR code rendered after installing `qrencode`.
 
+## 10i. W7, as built (the installer and the release tooling)
+
+`install.sh`, `scripts/make-release.sh`, `VERSION`.
+
+- **`install.sh`** says what it will do first, then: checks it is not root and the system is supported (it warns, it does not refuse, on other systems); downloads one **pinned release** (never the moving `main`) and `SHA256SUMS`; checks the tarball against the file, and against `--sha256` if the person copied the checksum from the release page; prints the checksum; unpacks into `~/homeserver-config`; links the command (`install-command.sh`); and starts the wizard, **giving it the keyboard back** (`< /dev/tty`) when the script arrived on a pipe. It needs only `bash`, `tar` and `wget` or `curl`.
+- **It never touches what it did not make:** a folder without its `.release-version` marker (a git checkout, a person's own folder) is refused; an earlier release is moved aside to `<dest>.before-<version>-<time>`, and settings and data are not in it (they live under `~/.config` and `~/homeserver`).
+- **`make-release.sh`** builds `homeserver-<version>.tar.gz`, `SHA256SUMS` and an `install.sh` pinned to `VERSION`, from the files git tracks. **It publishes nothing**: publishing is `gh release create ...`, which a person runs (the command is printed).
+- **The one-liner** for a release is `wget -qO- https://github.com/<owner>/<repo>/releases/download/v<version>/install.sh | bash`, and the safer form is to download, read, then run.
+- **Run for real:** a real release was built on the test VM and installed with the true `wget -qO- ... | bash` pipeline over local HTTP; a tampered copy was refused with nothing unpacked.
+- **Found by running it:** sourcing `/etc/os-release` (which defines `VERSION`) overwrote the installer's own variable, so the download address contained "26.04.1 LTS (Resolute Raccoon)"; it is now read in a sub-shell and the variable renamed. `-r /dev/tty` is true with no terminal, so the installer now tries to open it.
+- **Not done:** publishing a release, a fresh-machine matrix on every supported setup, and the real trial with a person who has never used a terminal.
+
 ## 11. How it is tested (VM only, as agreed)
 
 - **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.
