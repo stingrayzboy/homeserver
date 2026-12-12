@@ -64,6 +64,19 @@ test_saying_no_on_the_review_screen_changes_nothing() {
 test_choosing_nothing_is_explained_and_changes_nothing() {
   world; DI $'1 2 6\n\n' wizard --plain; assert_rc 0; assert_out "nothing to do. Nothing was changed."
 }
+test_a_machine_without_the_basics_is_told_what_will_be_installed_and_gets_them_first() {
+  world; MACHINE=nvidia-box D add media --plain --yes; assert_rc 0; assert_out "First, with your administrator password:"; assert_out "Install the basics the containers need: podman curl"; assert_out "start by themselves at boot"
+  assert_contains "$(cat "$SB/cmds.log")" "apt-get install -y -qq podman curl"; assert_contains "$(cat "$SB/cmds.log")" "loginctl enable-linger"
+}
+test_a_machine_that_is_ready_is_not_asked_for_anything_extra() {
+  world; printf '%s\n' podman curl >> "$SB/pkgs"; touch "$SB/linger"; MACHINE=nvidia-box D add media --plain --yes; assert_rc 0; assert_not_out "First, with your administrator password:"; assert_not_contains "$(cat "$SB/cmds.log")" "enable-linger"
+}
+test_intel_graphics_bring_their_video_driver_and_the_groups() {
+  world; printf '%s\n' podman curl >> "$SB/pkgs"; touch "$SB/linger"; MACHINE=elitedesk-after D add media --plain --yes; assert_out "intel-media-va-driver vainfo"; assert_contains "$(cat "$SB/cmds.log")" "usermod -aG render,video"
+}
+test_nothing_is_installed_for_modules_that_install_their_own_packages() {
+  world; MACHINE=nvidia-box D add nas --plain --yes; assert_rc 0; assert_not_out "Install the basics"; assert_not_contains "$(cat "$SB/cmds.log")" "install -y -qq podman"
+}
 test_a_container_module_is_installed_through_bootstrap_with_the_options_the_caller_gave() {
   world; MACHINE=nvidia-box D add media --plain --yes; assert_rc 0; assert_file_has "$HOME/.config/homeserver/wizard/services.conf" 'SERVICES_ENABLED="jellyfin"'; assert_out "Your turn"
 }

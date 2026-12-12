@@ -357,4 +357,17 @@ test_the_root_owned_paths_a_manifest_may_remove_are_specific_files_under_etc_or_
   done
   assert_eq "" "$bad" "root-owned paths a manifest may remove must be specific files or folders under /etc or /usr/local (not the shared folders themselves)"
 }
+test_the_readme_only_shows_commands_that_exist_and_links_that_resolve() {
+  local bad="" sub l
+  # every "dominara <word>" the README shows is a word the command knows (a case label in scripts/dominara)
+  for sub in $(grep -o 'dominara [a-z]*' README.md | awk '{print $2}' | sort -u); do
+    grep -qE "(^|[ |])${sub}([|)]| *\))" scripts/dominara || bad="$bad cmd:$sub"
+  done
+  # every local link points at something that is there
+  for l in $(grep -oE '\]\((\.?/?[A-Za-z0-9_./-]+)(#[A-Za-z0-9_-]*)?\)' README.md | sed 's/^](//; s/)$//; s/#.*//' | sort -u); do
+    case "$l" in http*|"") continue ;; esac
+    [ -e "$l" ] || bad="$bad link:$l"
+  done
+  assert_eq "" "$bad" "README problems:"
+}
 run_tests "$@"
