@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The one command for managing your server. (This file is installed under the name in brand.conf: scripts/install-command.sh.)
+#   <command>                  the guided setup on a new server; your server today on one that is set up
+#   <command> status           what is installed and running, with the addresses
+#   <command> add [MODULE]     add something (media, photos, files, monitoring, settop, nas, console, backup)
+#   <command> remove [MODULE]  take something off; your data is kept unless you ask for it to go
+#   <command> repair           start what is installed but not running
+#   <command> db immich|nextcloud shell|dump|reset-password    the way into a database (their passwords are generated; you never type them)
+#   <command> probe            what this computer is, and what the server should do about it
+#   <command> module ...       the engine underneath, for every option (module.sh --help)
+#   <command> version | help
+#   options on the screens: --plain (no colour or boxes), --dry-run (show the plan only), --yes (do not ask to confirm)
+set -uo pipefail
+# find the real folder even when this is run through a link on the PATH
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do d="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; case "$src" in /*) ;; *) src="$d/$src" ;; esac; done
+here="$(cd "$(dirname "$src")" && pwd)"
+# shellcheck source=../lib/brand.sh
+. "$here/../lib/brand.sh"; hs_brand_load || true
+sub="${1:-}"; [ $# -eq 0 ] || shift
+case "$sub" in
+  ""|wizard) exec "$here/wizard.sh" wizard "$@" ;;
+  status|add|remove|repair) exec "$here/wizard.sh" "$sub" "$@" ;;
+  db) exec "$here/db.sh" "$@" ;;
+  probe) if [ "${1:-}" = --report ] || [ "${1:-}" = --decide ] || [ "${1:-}" = --facts ]; then exec "$here/probe.sh" "$@"; else exec "$here/probe.sh" --report "$@"; fi ;;
+  module|modules) exec "$here/module.sh" "$@" ;;
+  version|--version|-V) echo "$HS_BRAND_NAME ($HS_BRAND_COMMAND) $(git -C "$here/.." describe --tags --always 2>/dev/null || echo unknown)" ;;
+  help|-h|--help)
+    echo "$HS_BRAND_NAME: ${HS_BRAND_TAGLINE:-manage your server}"; echo
+    awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0" | sed "s/<command>/$HS_BRAND_COMMAND/g" | sed '1d' ;;
+  *) echo "$HS_BRAND_COMMAND: I do not know \"$sub\". Try:  $HS_BRAND_COMMAND help" >&2; exit 2 ;;
+esac

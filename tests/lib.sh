@@ -48,6 +48,7 @@ mkrepo() {
   # only what git tracks in optional/: the local-only units must not leak into a test
   rm -f "$FAKE"/optional/*.container "$FAKE"/optional/enabled 2>/dev/null || true
   rm -rf "$FAKE"/config/local 2>/dev/null || true
+  [ ! -f "$REPO/brand.conf" ] || cp "$REPO/brand.conf" "$FAKE/brand.conf"
   # the machine's own files (/etc, /usr/local) are a pretend, empty root in every test: what a test finds must never depend on the machine it runs on
   HS_LC_SYSROOT="$SB/root"; export HS_LC_SYSROOT; mkdir -p "$HS_LC_SYSROOT"
   # module.sh install runs a system module's installer (apt, sudo, accounts): a test must never run a real one. These stand-ins only write down that they were asked.
