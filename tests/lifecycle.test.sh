@@ -40,6 +40,28 @@ test_an_image_another_module_still_uses_is_kept_and_goes_with_the_last_one() {
   lc_world; lc_all; lc_data; RM photos; assert_out "removed the image ghcr.io/immich-app/immich-server:v3.4.2"; assert_out "(also used by nextcloud-redis)"; assert_out "kept the image docker.io/valkey/valkey:9@sha256:"; assert_contains "$(images)" "valkey/valkey:9"
   RM files; assert_out "removed the image docker.io/valkey/valkey:9"; assert_not_contains "$(images)" "valkey" "the shared image goes with the last module that used it"
 }
+# Podman keeps "repository:tag" and "repository@digest" as two images (the digest one lists as <none>); found on the VM: removing photos last left valkey:9 behind
+# found on the VM: the network's service stayed "active (exited)", so after a remove and an install systemd never recreated the network and every container failed to start
+test_a_modules_network_service_is_stopped_with_it_so_it_is_recreated_when_the_module_comes_back() {
+  lc_world; lc_all; lc_data
+  RM files; ! systemctl_active nextcloud-network.service || _fail "the network service of the removed module is still active"
+  systemctl_active immich-network.service || _fail "the network service of a module still installed must stay"
+  RM photos; ! systemctl_active immich-network.service || _fail "the network service of the last module is still active"
+}
+systemctl_active() { grep -qxF "$1" "$SB/active"; }
+test_the_last_module_to_use_an_image_takes_the_tag_and_the_digest_spellings_of_it() {
+  lc_world; lc_all; lc_data
+  printf '%s\n' "docker.io/valkey/valkey 9 sha256:aaa" "docker.io/valkey/valkey <none> sha256:bbb" > "$PM/spell"
+  RM files; assert_out "kept the image docker.io/valkey/valkey:9 (also used by immich-redis)"; assert_eq "2" "$(wc -l < "$PM/spell" | tr -d ' ')" "nothing goes while photos still uses it"
+  RM photos; assert_eq "0" "$(wc -l < "$PM/spell" | tr -d ' ')" "both spellings go with the last module"; assert_out "(the same image under another name)"
+}
+test_a_digest_only_image_is_left_alone_while_an_installed_unit_still_uses_that_repository() {
+  lc_world; lc_all; lc_data
+  printf '[Container]\nImage=docker.io/valkey/valkey:8\n' > "$UD/other.container"
+  printf '%s\n' "docker.io/valkey/valkey 9 sha256:aaa" "docker.io/valkey/valkey <none> sha256:bbb" > "$PM/spell"
+  RM photos; RM files
+  assert_eq "docker.io/valkey/valkey <none> sha256:bbb" "$(cat "$PM/spell")" "the plain tag goes, the digest-only image may be the other unit's"
+}
 test_older_layers_left_behind_by_an_update_are_removed_but_other_dangling_images_are_not() {
   lc_world; lc_all; lc_data; echo "old1 docker.io/jellyfin/jellyfin@sha256:aaa" >> "$PM/dangling"; echo "other1 docker.io/someone/else@sha256:bbb" >> "$PM/dangling"
   RM media; assert_out "removed an older version of it (old1)"; assert_not_contains "$(cat "$PM/dangling" | tr '\n' ' ')" "old1"; assert_contains "$(cat "$PM/dangling" | tr '\n' ' ')" "other1"
