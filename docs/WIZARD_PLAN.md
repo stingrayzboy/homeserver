@@ -21,8 +21,8 @@ tested. It does not become a second installer.
    picked. No jargon without a one-line explanation.
 6. **Use the hardware it finds.** Detect, decide, and tell the person what it decided and why (the way the HuC check decided that Jellyfin should use
    low-power encoding). Always allow an override.
-7. **Safe to re-run.** Run it again to add or change something. It never stops a running service, never deletes data, and shows a plan before it changes
-   anything (`--dry-run` shows only the plan).
+7. **Safe to re-run, and able to undo.** Run it again to add, change or **remove** something (section 8). It never stops a service or deletes data except when the
+   person asks for exactly that, it shows a plan first (`--dry-run` shows only the plan), and it only ever removes what it can prove it created.
 8. **Honest and tested.** Every phase is tested on a fresh VM. The wizard's screens are tested by driving a pseudo-terminal, as `setup-secrets.sh` already is.
 
 ## 2. What the person sees
@@ -178,7 +178,7 @@ wizard with the terminal re-attached (`exec ... < /dev/tty`), because the script
 already has (`bash`, `wget`, `tar`). It asks for `sudo` only when a step needs it and says why first.
 
 Because running a script that arrives on a pipe asks people to trust it, the page shows the safer two-step form first (download, read it, then run it) and
-the installer prints the checksum it verified. The wizard never asks to be run as root; it asks for the person's `sudo` password at the moment of each
+the installer prints the checksum it verified. The installer also places the `homeserver` command (section 8.6) so that adding and removing later does not need the one-liner. The wizard never asks to be run as root; it asks for the person's `sudo` password at the moment of each
 privileged step (packages, lingering, Cockpit, the optional firmware setting) and lists those steps on the review screen.
 
 ## 6. Passwords
@@ -208,10 +208,133 @@ and why. Where the server can tell whether it was done, the wizard checks and ti
 
 For people with one computer: the wizard asks "what will you use to finish setup (a phone, a tablet, another computer on the same Wi-Fi)?" It shows the
 addresses large, and a **QR code in the terminal** for the phone (when `qrencode` is present, or from a tiny built-in encoder). If the answer is "I have
-nothing else", it says plainly that these services are used through a web browser and offers the on-box option from open question 7 instead of leaving
+nothing else", it says plainly that these services are used through a web browser and offers the on-box option from open question 6 instead of leaving
 them stuck.
 
-## 8. The terminal experience
+## 8. Add, change and remove (the lifecycle)
+
+The wizard is not only for a clean machine. It has three starting points, and the first thing it does, every time, is **take an inventory**.
+
+| The machine is... | What the wizard does |
+| --- | --- |
+| **clean** (nothing of ours) | the install flow of sections 2 to 7, module by module; only the core and the chosen modules are installed |
+| **partly set up** (some modules, by the wizard or by hand) | shows "Your server today", and offers **Add**, **Change** or **Remove** |
+| **fully set up the README way** (like the test VM) | the same, after *adopting* what is there (below) |
+
+```text
+ Your server today                                   (192.168.1.50, 16 GB memory, 49 GB free)
+
+   ✔ 🎬 Jellyfin        running   http://192.168.1.50:8096     data: 312 GB       installed by this wizard
+   ✔ 📸 Immich          running   http://192.168.1.50:2283     data: 41 GB        found, set up by hand
+   ⚠ ☁️  Nextcloud       stopped   (its database is not running)                    needs repair
+   · 📁 Shared folders  not installed
+   ✔ 📈 Monitoring      running   http://192.168.1.50:3000
+   · 🌍 Tailscale       not installed
+
+   What would you like to do?   ( ) Add something   ( ) Change something   ( ) Repair   ( ) Remove something
+```
+
+### 8.1 Receipts: how the wizard knows what is its own
+
+When a module is installed, the wizard writes a **receipt** (`~/.config/<brand>/receipts/<module>.receipt`, the same flat `KEY=value` format, no secrets): the
+units and drop-ins it made, the folders it created, where the data is and whether another module shares it, every image it pulled, the Podman networks and
+volumes, the packages it added, the system files it changed (with the path of the saved original), the system user or group it created, and the settings it
+owns. It also records **what was already there before** (a package the person had installed earlier is recorded as "pre-existing" and is never removed).
+**Removal only ever touches what a receipt says the wizard created.** That one rule is what makes "clean" safe.
+
+### 8.2 Adopting a server that was set up the README way
+
+There are no receipts on such a machine, so the wizard builds them from reality: the units in `~/.config/containers/systemd` map to modules through each
+module's `UNITS=`, the data folders under `~/homeserver` and `~/homelab` map to their module, and the system pieces (Samba, Cockpit, the Tailscale package, the
+Kodi user, the smartd and backup timers) are recognised by their known paths. The receipt is marked `SOURCE=inferred`. For the things the wizard **cannot prove it
+created** (for example a Samba package that may have been installed by the owner) it **asks** before it will ever remove them. Adoption writes nothing but
+receipts, and the person can look at them first.
+
+### 8.3 Add
+
+- Adds only the new modules; **never touches an existing module's data, passwords or settings** (the password files already are never overwritten).
+- Checks the new modules against what is already running: total memory, ports in use (a clash is refused before anything is changed), and whether a module it
+  depends on is installed (it offers to install it).
+- Prompts for passwords only for the new modules, and shows the plan before it does anything, as in a first install.
+- Prints the restart lines for anything it cannot apply without a restart; **it does not restart the services that are running**.
+
+### 8.4 Remove
+
+The menu starts with the question you asked for: **"Remove everything the wizard manages, or choose modules?"**
+
+1. **Choose what to remove** (checkboxes with each module's state, data size and location, and what depends on it), or **remove everything**.
+2. **For each module: "Remove it, keep my data" or "Remove it and delete its data too"** (full removal with or without data). The default is keep. Deleting data needs the person to **type the module's name**, shows the size and the exact folders first, and **offers to copy the data to a disk of their choice before deleting it**. If two modules share a data folder (the media folders are shared by Jellyfin and the shared folders), the folder is kept until the last module that uses it is removed, and the screen says so.
+3. **The plan.** Every action in order, grouped by module, with `--dry-run` showing only this. Nothing happens until the person confirms.
+4. **Execution**, dependents first (the TV box before Jellyfin, which it needs), each module as a unit of work that can be repeated safely if it is interrupted.
+5. **Verification and a report.** The wizard checks that nothing is left (no unit, container, image, open port, timer or drop-in of the module) and prints what was removed, what was kept and where the kept data is. Anything it could not remove is listed with the command to do it by hand.
+6. **"Remove everything"** ends with one more question: also remove the wizard's own receipts, its settings layer and the `homeserver` command, to return the machine to how it was before the wizard.
+
+#### What "clean" means for a Podman service
+
+Most modules are Podman containers, so removal is mostly container hygiene. For each module, in this order:
+
+| Step | What | The safety rule |
+| --- | --- | --- |
+| 1 | `systemctl --user disable --now` the unit, and its timers | only units in the receipt |
+| 2 | remove the **generated** drop-ins (`50-config.conf`, `zz-config.conf`); ask about a drop-in the person wrote (`10-local.conf`, `20-gpu.conf`) | the "generated" marker is already how the renderer tells them apart |
+| 3 | remove the unit file, `daemon-reload`, `reset-failed` | |
+| 4 | `podman rm -f` the container (and its anonymous volumes) | |
+| 5 | **purge the image and its history**: `podman image rm` the module's images, then prune the untagged and dangling layers left behind | **an image shared by another installed module is kept** (Valkey is used by two services); the wizard counts users of each image |
+| 6 | remove the module's Podman **network** and named volumes | only if no other module uses them |
+| 7 | remove the module's settings keys from the wizard's own settings layer (below) | the person's own edits in their settings files are never touched, and any that mention the module are listed |
+| 8 | with "delete my data": remove the data folders and the password files in the receipt | typed name; never follows a symlink or crosses a mount point |
+
+**On "history":** the image's layer history, stopped containers, volumes, networks and the unit's failed state are all removed. What Podman cannot do is delete one
+unit's lines from the journal (the system journal is shared and is trimmed by age or size, for all services at once), so the wizard offers, **only in "remove
+everything"**, an optional "also clear old logs" step that trims the journal for the whole machine and says so.
+
+#### Packages and system files
+
+`bootstrap.sh` needs no root, but Samba, Cockpit, Tailscale and the TV box do. For those the receipt lists the packages the wizard added; on removal it runs
+`apt remove` for **only those** (never for a package that was already there, and not `purge` unless the person chose to delete the module's data), restores the
+saved original of any system file it changed (`/etc/samba/smb.conf`), and removes its Cockpit socket setting and the `kodi` user and service. It lists every
+`sudo` action on the plan screen before asking for the password.
+
+#### Tailscale: a first-class lifecycle (this decides whether people trust the wizard)
+
+Remote access that cannot be turned off cleanly would be worse than none, so Tailscale gets its own tested install **and** removal:
+
+- **Install:** add the package source, `tailscale up`, show the sign-in link for the **person's phone**, wait until `tailscale status` says signed in, read back the server's Tailscale address and name for the next-steps checklist.
+- **Remove:** in this order, because the order matters: (1) warn if the person is connected *through* Tailscale right now (an SSH session from a `100.x` address), because removing it would cut that connection; (2) `tailscale logout` so this machine's key stops working, then `tailscale down`; (3) put every service that was set to `EXPOSE_*=tailscale` back to a reachable setting the person chooses (otherwise the next bootstrap would stop with "no Tailscale address"); (4) remove the package and the package source the wizard added; (5) **tell the person to delete the machine from their Tailscale admin page** (the wizard shows the machine's name and the address, because logging out stops access but the entry stays in their account until it is deleted there), and check `tailscale status` reports it logged out.
+- **Testing needs the owner:** a real sign-in is needed (a phone, or a single-use ephemeral auth key supplied at test time and never stored; an ephemeral machine disappears from the admin page by itself when it goes offline).
+
+#### What removal never does
+
+It never touches a file that is not in a receipt; never removes a package that was already installed; never deletes a symlink's target or anything under a mount point; never deletes the backup drive's contents or a backup repository (the `backup` module's removal removes the timers and scripts and keeps the repository, with the same keep-or-delete choice for the data on the machine itself); never edits the person's own settings files; and never stops or removes anything that is not part of what they selected.
+
+### 8.5 Where the wizard keeps its answers: a settings layer of its own
+
+If the wizard wrote into `~/.config/homeserver/services.conf`, it would collide with the person's own edits, and removing a module would mean editing a file the person owns. So the settings loader gets **one more layer**, between the defaults and the machine files: `~/.config/<brand>/wizard/<group>.conf`. The wizard owns those files completely (it writes and deletes them); the person's files still win, as today. `scripts/config.sh show` labels the source `wizard`. The change to the loader is small and tested like the rest of it.
+
+### 8.6 The command that makes this possible, and its name
+
+Adding and removing later, without the download one-liner, needs a permanent command. The installer places a small command on the PATH (today `homeserver`):
+
+```text
+homeserver status          the "Your server today" screen, read-only
+homeserver add             the Add flow
+homeserver remove [module] the Remove flow (module name optional)
+homeserver repair          fix what status shows as broken
+homeserver wizard          the whole wizard again
+```
+
+**The name is a setting, not a word scattered through the code.** You may rename the product (for example to *dominara*), so the plan treats the brand as one file
+(`brand.conf`: the product name, the command name, the folder under `~/.config` and the text shown) that the installer, the wizard screens and the docs read.
+No new code hardcodes "homeserver". The existing names that carry the old word (`~/.config/homeserver`, the `homeserver-backup.*` units, the repository URL) are
+**not** renamed by this plan: renaming them is a separate, optional migration (the settings folder is already a variable, `HS_CFG_MACHINE_DIR`), and the installer
+would leave the old command as an alias during any transition.
+
+### 8.7 What this changes in the engine
+
+- **`drift.sh` and `check.sh` must follow the installed modules.** `check.sh` already follows `SERVICES_ENABLED`; `drift.sh` currently expects every unit in git to exist, so a media-only server would show drift. Both read the receipts (or `SERVICES_ENABLED`) to know what should exist.
+- **The lifecycle is built as an engine first** (`scripts/module.sh status|install|remove|adopt|repair`, all with `--dry-run`), tested on the VM through every scenario below, and the terminal screens come after. The riskiest code is therefore proven before anything pretty depends on it.
+
+## 9. The terminal experience
 
 - **Pure Bash plus ANSI**, no packages needed before the wizard starts: a banner, Unicode boxes, 8 and 256-colour palettes (and plain text when `NO_COLOR`
   is set, `TERM=dumb`, or the terminal cannot show it), emoji with an ASCII fallback, a progress bar and spinner, and widths that follow the window.
@@ -220,29 +343,45 @@ them stuck.
 - A `--plain` mode (no colour, no boxes, line by line) for screen readers and slow links, and `--dry-run` to see the plan only.
 - Tone: second person, short sentences, every error says what happened, what is safe, and what to do next.
 
-## 9. Phases (each its own pull request, each tested on a fresh VM)
+## 10. Phases (each its own pull request, each tested on a fresh VM)
+
+The order changed with the lifecycle requirements: **the engine that adds and removes comes before any screen**, because removal is the riskiest part and must be proven first.
 
 | Phase | What is delivered | Done when |
 | --- | --- | --- |
-| **W0 modules** | `modules/*/module.conf` for today's services; `bootstrap.sh` installs only the selected modules' units, folders and secrets; `--answers FILE` (non-interactive) so the engine is testable without a terminal | with no selection everything behaves as today (all 458 tests pass unchanged); each module installs alone on a fresh VM; a smaller selection leaves the rest absent |
-| **W1 terminal library** | `lib/tui.sh`: banner, boxes, colours and fallbacks, checkbox list, yes/no, hidden password prompt, progress, spinner; a demo script | pseudo-terminal tests for every widget (keys, fallback, `NO_COLOR`, narrow window); looks right in a real terminal over the VM console |
-| **W2 hardware probe and rules** | `lib/probe.sh`, `scripts/probe.sh` (prints the report), the rule set, fixtures of real machines | every rule has a fixture test; the report on the VM and on the mini PC is right; HuC decision reproduces the documented one |
-| **W3 the wizard** | `wizard.sh`: the screens in section 2, wired to W0, W1 and W2; settings written as answers; review; install with progress; `--dry-run` | a scripted run per profile (media only, NAS only, photos only, everything) produces the expected settings and a working install on a fresh VM |
-| **W4 guided next steps** | per-module `next-steps.txt`, live checks, `~/SERVER-NEXT-STEPS.txt`, the QR code | each checklist verified by doing it by hand on the VM; the live ticks flip when the step is done |
-| **W5 distribution** | `install.sh`, the release and checksum process, "change my server" mode, the docs and wiki | the one-liner works on a fresh VM from a real release; re-running adds a module without touching the others |
-| **W6 matrix and polish** | fresh-VM runs of every profile, hardware fixtures from more machines, the wording pass, the wiki | the matrix is green; a person who has never used a terminal completes it (a real trial) |
+| **W0 modules and inventory** | `modules/*/module.conf` for today's services; **receipts** and **adoption** (read-only: `module.sh status` and `adopt` write nothing but receipts); the wizard settings layer in the loader; `drift.sh` and `check.sh` follow the installed modules; `bootstrap.sh` installs only the chosen modules' units, folders and secrets; `--answers FILE` | with no selection everything behaves as today (all 458 tests pass unchanged); `status` on the README-built VM reports every module correctly; each module installs alone on a fresh VM; a smaller selection leaves the rest absent and drift stays clean |
+| **W1 lifecycle engine** | `scripts/module.sh install\|remove\|repair` with `--dry-run`: the Podman cleanup of section 8.4 (units, drop-ins, container, image and layer history, networks, volumes), shared-resource counting, keep-data and delete-data, the typed confirmation, the verification and the report, packages and system files from receipts | every scenario in section 11 passes on the VM, including interrupting a removal half-way and running it again; removing then re-adding a module with kept data picks the data up |
+| **W2 Tailscale lifecycle** | the `remote` module's install and its ordered removal (section 8.4); the `EXPOSE_*=tailscale` hand-back; the admin-page instructions | install and remove tested with the owner's help (a real sign-in or an ephemeral key); `tailscale status` logged out afterwards; no service left bound to a Tailscale address |
+| **W3 terminal library** | `lib/tui.sh`: banner, boxes, colours and fallbacks, checkbox list, yes/no, hidden password prompt, progress, spinner | pseudo-terminal tests for every widget (keys, fallback, `NO_COLOR`, narrow window); looks right on the VM console |
+| **W4 hardware probe and rules** | `lib/probe.sh`, `scripts/probe.sh`, the rule set, fixtures of real machines | every rule has a fixture test; the HuC decision reproduces the documented one |
+| **W5 the wizard and the command** | `wizard.sh` and the `homeserver` command (`status`, `add`, `remove`, `repair`, `wizard`) on top of W0 to W4; `brand.conf` | a scripted run per profile and per lifecycle path (below) produces the expected result on a fresh VM |
+| **W6 guided next steps** | per-module `next-steps.txt`, live checks, `~/SERVER-NEXT-STEPS.txt`, the QR code | each checklist verified by doing it by hand on the VM |
+| **W7 distribution and matrix** | `install.sh`, the release and checksum process, the docs and wiki, the fresh-VM matrix, the wording pass | the one-liner works on a fresh VM from a real release; a person who has never used a terminal completes it (a real trial) |
 
-## 10. How it is tested (VM only, as agreed)
+## 11. How it is tested (VM only, as agreed)
 
-- **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes
-  stripped; golden screens for the main steps.
+- **Pseudo-terminal tests** (`tests/pty_run.py`, already in the repo) drive the wizard with scripted keystrokes and assert on the screens with the colour codes stripped.
 - **Fixture tests** for the probe and the rules; no real hardware needed to test a decision.
-- **The engine is already tested** (458 tests); W0 adds module-selection tests to it.
-- **Fresh-VM runs** per profile, recorded in each pull request as for the settings work (before and after state, timings, what was not covered).
-- **Not testable on a VM, so flagged openly:** real GPU decisions (HuC, AMD, NVIDIA), the TV-box on a real screen, Tailscale. These are validated on the mini PC
-  by its owner before a release, and the fixtures keep the decisions from regressing.
+- **The engine is already tested** (458 tests); W0 and W1 add module-selection and lifecycle tests to it, with stand-ins for Podman and `apt` for the logic and **real runs on the VM for the effects**.
+- **Lifecycle scenarios, each run on a fresh or restored VM and recorded in the pull request:**
 
-## 11. Risks and how they are handled
+| # | Scenario | Proves |
+| --- | --- | --- |
+| 1 | clean machine, install one module alone (each of the nine, in turn) | a module brings only its own prerequisites |
+| 2 | clean machine, install a typical set (media, photos, monitoring) | the full flow |
+| 3 | the README-built stack (the VM as it is today): `status`, then adopt | adoption names every module and invents nothing |
+| 4 | partial server (media only), then **add** photos and the admin console | add leaves the existing module's data, passwords and running state alone |
+| 5 | **remove one module, keep its data**, then re-add it | nothing of the module is left except the data; the data is picked up again |
+| 6 | **remove one module and delete its data** | typed confirmation; sizes shown; the data and the password files are gone; shared data is kept |
+| 7 | remove a module that another module needs, and a module whose image another module shares | the dependency question; the shared image survives |
+| 8 | **remove everything**, with and without data, and "also remove the wizard" | the machine ends as it began (packages, units, images, networks, receipts); packages that pre-existed remain |
+| 9 | interrupt a removal half-way (kill the process), run it again | resumable and idempotent |
+| 10 | a machine with something else on a wizard port, or a hand-edited unit | the clash is refused; the edit is kept and reported |
+| 11 | Tailscale install and removal, including a service set to `EXPOSE_*=tailscale` | the ordered removal of section 8.4; nothing left bound |
+
+- **Not testable on a VM, so flagged openly:** real GPU decisions (HuC, AMD, NVIDIA), the TV box on a real screen, and Tailscale without the owner's sign-in. They are validated on the mini PC by its owner before a release, and the fixtures keep the decisions from regressing.
+
+## 12. Risks and how they are handled
 
 | Risk | Handling |
 | --- | --- |
@@ -251,36 +390,45 @@ them stuck.
 | The wizard becomes a second installer | it only writes settings and calls the tested engine; no install logic in `wizard.sh` |
 | Scope growth (more services) | a module is a folder; the wizard needs no change to list a new one |
 | Weak hardware chosen for heavy modules | the memory rules warn, set limits, or leave a module out, and say why |
-| Tailscale makes "all networks" mean "the whole tailnet" too | the explanation screen says so; the wizard lists what has no login; the engine's `EXPOSE_*` values can keep Loki and Alloy on this machine only (already the default); **Prometheus and node-exporter use host networking and cannot yet be limited, so a follow-up is proposed (question 10)** |
+| Tailscale makes "all networks" mean "the whole tailnet" too | the explanation screen says so; the wizard lists what has no login; the engine's `EXPOSE_*` values can keep Loki and Alloy on this machine only (already the default); **Prometheus and node-exporter use host networking and cannot yet be limited, so a follow-up is proposed (question 8)** |
+| Removal deletes something the person wanted | keep-data is the default; deleting data needs the typed module name, shows sizes and folders, offers a copy first; only receipt-listed paths, never symlink targets or mount points; a dry-run and a report every time |
+| Removing something the wizard did not create (an adopted server) | adoption marks receipts `inferred`; for anything it cannot prove it created it **asks**; pre-existing packages are never removed |
+| A half-finished removal | each module's removal is an ordered, repeatable list of steps; the receipt is updated step by step; running it again continues |
+| Tailscale removal cuts the person off, or leaves a stale machine in their account | the order in section 8.4: warn if connected through it, log out first, hand the exposed services back, then tell them to delete the machine on their admin page |
+| The product is renamed later | one `brand.conf`; no new code hardcodes the name; old names are migrated separately, if at all |
 | Terminal differences | everything has a plain fallback; a `--plain` mode; tested through a pseudo-terminal at several widths |
 
-## 12. Questions for you
+## 13. Decisions made, and what is still open
 
-1. **"Image Backups".** I read it as **phone and family photo backup (Immich)**. Did you also mean backing up whole disks or the server itself? I have
-   proposed that as a separate, optional `backup` module (restic to a USB drive) because it is a different goal. *Recommended: keep both, separate.*
-2. **Passwords nobody types** (the databases). You asked that the wizard not generate passwords. For the internal database passwords, which no person will
-   ever type, I propose **one prompt** ("internal services password: keep it, but you will never type it") used for all of them, with the explanation.
-   *Alternative:* ask for each. *Recommended: one prompt.*
-3. **Supported systems.** *Recommended:* Ubuntu Server 26.04 on x86-64 first (what is tested), refuse anything else with a clear message; Debian and ARM later.
-4. **Where it lives.** A public release tag on `stingrayzboy/homeserver`, `install.sh` fetched from `raw.githubusercontent.com`. Do you want a shorter address
-   (your own domain or a redirect)? *Recommended: start with the GitHub address, add a redirect later.*
-5. **Cockpit and Samba from the wizard** need `sudo` and change system files outside the home folder (`/etc/samba`, the Cockpit socket). *Recommended:* the review
-   screen lists every system change before it is made.
-6. **Interface.** Pure Bash (no dependency) versus `whiptail`/`dialog` (plainer, preinstalled on some systems, fewer graphics). *Recommended: pure Bash.*
-7. **People with one computer and no phone or tablet.** The services are used in a browser. Options: (a) say so plainly and stop, (b) offer an optional on-box
-   browser (a minimal desktop and Firefox, heavy and a security surface on a server), (c) offer text-mode access for the few admin steps. *Recommended: (a) plus
-   the QR/phone path, and (b) only as an explicit "I understand" module later.*
-8. **Removing a module.** *Recommended:* "change my server" can stop and disable a module's units **only when the person asks**, and never deletes their data;
-   it prints where the data is.
-9. **Google Drive replacement scope.** Nextcloud covers files, calendar and contacts. Office editing (Collabora, OnlyOffice) is not part of this. Fine?
-10. **Tailscale and services with no login.** Prometheus (9090) and node-exporter (9100) listen on every network and have no login, which today is fine on a
-   home network but becomes "every device on your Tailscale account" once Tailscale is on. Options: (a) say so and let the person untick the monitoring module
-   for remote use, (b) add a way to bind them to the home-network address or this machine only, so they are not on the Tailscale interface, (c) put a login in
-   front. *Recommended: (a) now, (b) as a follow-up to the settings system.* A related need: an exposure value meaning "this home network only", which the
-   current `lan` (all networks) does not express.
-11. **Name and tone.** "Home Server Wizard"? The sketches use a house emoji and a friendly voice. Say if you want it plainer or more playful.
+**Decided** (your answers on the lifecycle, built into section 8):
 
-## 13. What happens next
+| | Decision |
+| --- | --- |
+| Removal and data | removal is offered **with or without the data of the service**; keep is the default; deleting needs a typed confirmation |
+| Existing installs | **yes**: the wizard adopts servers set up the README way, with inferred receipts |
+| Podman clean-up | yes: container, image and layer history, networks and volumes are removed, sharing respected; packages the wizard added are removed with `apt remove` |
+| Tailscale | yes, a first-class tested lifecycle: logout, the exposure hand-back, the admin-page instruction |
+| The command | yes: a permanent command, **named from a single brand setting** so it can become `dominara` later without touching the code |
+| Remove everything vs some | the Remove menu asks first: **everything, or choose modules** |
 
-Nothing is built until you answer section 12 and approve the phases. The first pull request would be **W0 (modules)**, because it changes how `bootstrap.sh`
-installs and everything else depends on it. It is also the lowest risk: with no selection, every existing behaviour and all 458 tests stay as they are.
+**Still open** (each with a recommendation):
+
+1. **"Image Backups".** I read it as **phone and family photo backup (Immich)**. Did you also mean backing up whole disks or the server itself? That is proposed as a separate, optional `backup` module (restic to a USB drive). *Recommended: keep both, separate.*
+2. **Passwords nobody types** (the databases). One prompt for an "internal services password", used by all the databases, with the explanation, or one prompt each? *Recommended: one prompt.*
+3. **Supported systems.** *Recommended:* Ubuntu Server 26.04 on x86-64 first, anything else refused with a clear message; Debian and ARM later.
+4. **Where it lives.** A public release tag on `stingrayzboy/homeserver`, `install.sh` from `raw.githubusercontent.com`; a shorter address (a domain or a redirect, and the future *dominara* name) later. *Recommended: the GitHub address first.*
+5. **Interface.** Pure Bash, or `whiptail`/`dialog`? *Recommended: pure Bash.*
+6. **People with one computer and no phone or tablet.** Say so plainly (plus the QR path), or offer an optional on-box browser later? *Recommended: say so plainly now; the on-box browser only as an explicit later module.*
+7. **Google Drive replacement scope.** Nextcloud files, calendar and contacts, without office editing (Collabora, OnlyOffice). Fine?
+8. **Tailscale and the two services with no login** (Prometheus, node-exporter). Say so on the screen and let the person leave monitoring off remote access now, and add a way to keep those two off the Tailscale interface (and an exposure value meaning "this home network only") as a follow-up to the settings system? *Recommended: yes to both.*
+9. **The wizard's own settings layer** (section 8.5): a new layer between the defaults and the person's files, owned by the wizard, so removal never edits their files. OK?
+10. **A Tailscale test.** W2 needs a real sign-in (a phone, or a single-use ephemeral key given to me at test time and never stored). Which do you prefer?
+11. **Interrupting a removal.** Resume automatically the next time the wizard or `homeserver` runs, or only when asked? *Recommended: offer to resume at the start of the next run.*
+12. **Name and tone.** "Home Server Wizard" with a house emoji and a friendly voice for now, to be re-skinned through `brand.conf`? Say if you want it plainer or more playful.
+
+## 14. What happens next
+
+Nothing is built until you answer the open questions in section 13 and approve the phases. The first pull request would be **W0 (modules and inventory)**: it
+changes how `bootstrap.sh` installs, adds the receipts and adoption (read-only), and makes `drift.sh` and `check.sh` follow what is installed. It is also the
+lowest risk: with no selection, every existing behaviour and all 458 tests stay as they are. **W1, the lifecycle engine, follows immediately**, so that
+adding and removing are proven before any screen depends on them.
