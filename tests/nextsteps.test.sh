@@ -48,8 +48,10 @@ test_a_qr_code_points_a_phone_at_the_first_thing_still_to_do() {
   rm -f "$SB/qr.log"; answer 8096 '{"StartupWizardCompleted":true}'; D next --plain; assert_not_out "[a QR code]"
 }
 test_without_qrencode_the_screen_says_how_to_get_one() {
-  world; lc_install jellyfin; answer 8096 '{"StartupWizardCompleted":false}'; rm -f "$SB/bin/qrencode"; run env PATH="/usr/bin:/bin" HS_NEXT_STEPS_FILE="$SB/NEXT.txt" HS_PROBE_ROOT="$FX/nvidia-box/root" HS_PROBE_FIXTURE="$FX/nvidia-box" LC_ALL=C.UTF-8 TERM=dumb bash "$FAKE/scripts/dominara" next --plain
-  assert_rc 0; if command -v qrencode >/dev/null 2>&1; then :; else assert_out "sudo apt install qrencode"; fi
+  world; lc_install jellyfin; answer 8096 '{"StartupWizardCompleted":false}'
+  # a machine that has no qrencode, whatever this machine has
+  run env HS_QRENCODE=no-such-qr-command HS_NEXT_STEPS_FILE="$SB/NEXT.txt" HS_PROBE_ROOT="$FX/nvidia-box/root" HS_PROBE_FIXTURE="$FX/nvidia-box" LC_ALL=C.UTF-8 TERM=dumb bash "$FAKE/scripts/dominara" next --plain
+  assert_rc 0; assert_out "sudo apt install qrencode"; assert_not_out "Scan this with your phone"
 }
 test_the_end_of_an_install_shows_the_same_list() {
   world; answer 8096 '{"StartupWizardCompleted":false}'; echo jellyfin.service >> "$SB/active"; HS_WIZARD_PASS="--no-start" D add media --plain --yes; assert_rc 0; assert_out "Your turn"; assert_out "Set up Jellyfin"; assert_out "Open the address above"
